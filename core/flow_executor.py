@@ -36,6 +36,7 @@ from core.flow_engine import FlowExecutor, _to_bool  # noqa: E402
 
 MATCH_THRESHOLD = 0.8
 _ocr_lock = threading.Lock()
+_inference_lock = threading.Lock()
 _ocr_engine = None
 
 
@@ -48,6 +49,21 @@ def _get_ocr():
                 from rapidocr_onnxruntime import RapidOCR
                 _ocr_engine = RapidOCR()
     return _ocr_engine
+
+
+def recognize_text(image):
+    """同一进程复用一个引擎，避免多个页面与任务同时调用同一个会话。"""
+    started = time.monotonic()
+    engine = _get_ocr()
+    ready = time.monotonic()
+    with _inference_lock:
+        acquired = time.monotonic()
+        result = engine(image)
+        finished = time.monotonic()
+    timing = {"init_ms": round((ready - started) * 1000, 1),
+              "queue_ms": round((acquired - ready) * 1000, 1),
+              "inference_ms": round((finished - acquired) * 1000, 1)}
+    return (result[0] or []) if result else [], timing
 
 
 class FlowDeviceExecutor(FlowExecutor):
@@ -114,6 +130,9 @@ class FlowDeviceExecutor(FlowExecutor):
         from core.flow_engine import ActionSkipped
         try:
             parts = action.split()
+            if not parts:
+                self.last_error = "动作节点未配置动作"
+                return False
             if parts[0] == "adb_tap":
                 # 93 轮：tap_src=last_match 动态优先——优先点「最近一次识别命中」的位置
                 #（前置判定/循环判定 match_image / region_match 命中时都会留下坐标）；
@@ -420,14 +439,10 @@ class FlowDeviceExecutor(FlowExecutor):
     def _ocr_contains(self, text):
         if not text:
             raise ValueError("OCR 判定未填写目标文字")
-        engine = _get_ocr()
         screen = self._dev().screencap()
         if screen is None or getattr(screen, "size", 0) == 0:
             raise RuntimeError("截图为空，无法 OCR")
-        ok, buf = cv2.imencode(".png", screen)
-        if not ok:
-            raise RuntimeError("截图编码失败")
-        result, _ = engine(buf.tobytes())
+        result, _ = recognize_text(screen)
         if not result:
             return False
         for line in result:

@@ -41,6 +41,7 @@ def main():
                     help="执行模式：flow=图形化工作流（B2）/ adapter=旧适配器路由（默认按 pipeline.json 的 mode 字段）")
     ap.add_argument("--no-gate", action="store_true", help="跳过环境自检门（调试用）")
     ap.add_argument("--no-resume", action="store_true", help="忽略断点从头跑")
+    ap.add_argument("--resume-flow", action="store_true", help="继续未完成的图形流水线，跳过已完成的任务")
     args = ap.parse_args()
 
     # 1. 环境自检门（E19/E20/E21）
@@ -91,7 +92,7 @@ def main():
         from core.flow_pipeline import FlowPipeline
         log.info("执行模式=flow（图形化工作流，B2 路线）")
         flow_pipeline = FlowPipeline(args.config, device=device, recovery=recovery,
-                                     resume=not args.no_resume)
+                                     resume=args.resume_flow and not args.no_resume)
         flow_pipeline.run()
     else:
         log.info("执行模式=adapter（旧适配器路由）")

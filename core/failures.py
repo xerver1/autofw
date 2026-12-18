@@ -3,36 +3,61 @@
 数据：state/failures.json（追加式列表，每任务含 pipeline/app/task/reason/time/status/history）。"""
 import json
 import os
-import threading
+from .storage import atomic_json, locked
 import time
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # autofw 根
 STATE = os.path.join(BASE, "state")
 FAILURES_FILE = os.path.join(STATE, "failures.json")
-_lock = threading.Lock()
+
 
 
 def load():
     try:
         with open(FAILURES_FILE, "r", encoding="utf-8") as f:
             data = json.load(f)
-        if isinstance(data, list):
-            return data
-    except OSError:
-        pass
-    return []
+    except FileNotFoundError:
+        return []
+    if not isinstance(data, list):
+        raise ValueError("失败台账格式异常，已保留原文件")
+    return data
 
 
 def save(items):
-    os.makedirs(STATE, exist_ok=True)
-    with open(FAILURES_FILE, "w", encoding="utf-8") as f:
-        json.dump(items, f, ensure_ascii=False, indent=2)
+    atomic_json(FAILURES_FILE, items)
+
+
+def archive():
+    """先归档再清空。若上次已归档但清空失败，重试不重复入档。"""
+    with locked(FAILURES_FILE):
+        items = load()
+        if not items:
+            return 0
+        dest = os.path.join(os.path.dirname(FAILURES_FILE), "failures_archive.json")
+        try:
+            with open(dest, encoding="utf-8-sig") as f:
+                prior = json.load(f)
+        except FileNotFoundError:
+            prior = []
+        if not isinstance(prior, list):
+            raise ValueError("归档记录格式异常")
+        archived = {rec.get("id") for rec in prior if rec.get("id")}
+        for item in items:
+            if item.get("id") in archived:
+                continue
+            item.setdefault("history", []).append({
+                "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "action": "cleared", "note": "一键清理信息（归档保存）"})
+            prior.append(item)
+        atomic_json(dest, prior)
+        save([])
+        return len(items)
 
 
 def add_failure(app, task, reason, pipeline="default", detail=""):
     """记录一个失败细分任务。返回记录 id。"""
     from datetime import datetime as _dt
-    with _lock:
+    with locked(FAILURES_FILE):
         items = load()
         rec = {
             "id": "fail_%s" % _dt.now().strftime("%Y%m%d_%H%M%S_%f"),
@@ -53,7 +78,7 @@ def mark(fid, action, note=""):
     """handled / ignored / retried；状态流转写入 history（可追溯）。"""
     if action not in ("handled", "ignored", "retried"):
         return {"ok": False, "error": "处理动作无效（handled/ignored/retried）"}
-    with _lock:
+    with locked(FAILURES_FILE):
         items = load()
         for rec in items:
             if rec["id"] == fid:
@@ -71,7 +96,7 @@ def auto_resolve(app, task, note="", pipeline="flow"):
     """
     task_ids = [task] if isinstance(task, str) else list(task or [])
     task_ids = [str(x) for x in task_ids if x]
-    with _lock:
+    with locked(FAILURES_FILE):
         items = load()
         for rec in reversed(items):
             if rec.get("app") != app or rec.get("status") != "pending":

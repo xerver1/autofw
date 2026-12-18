@@ -21,7 +21,8 @@ import cv2
 
 from .flow_engine import FlowRunner, validate_flow, save_run_log
 from .flow_executor import FlowDeviceExecutor
-from .device import EmulatorDevice
+from .flow_resume import FlowResume, fingerprint
+from .device import ADDR, VM_INDEX, EmulatorDevice
 from .failures import add_failure, auto_resolve
 from .flow_engine import MaintenanceDetected  # 86 轮：维护画面 App 级中止
 from .task_contract import FlowGuard, classify_summary
@@ -108,8 +109,10 @@ class FlowPipeline:
     """按 pipeline.json 的 entries（app + enabled）顺序，逐个跑该 App 的图形化工作流。"""
 
     def __init__(self, config_path: str, device: EmulatorDevice = None,
-                 recovery=None, resume: bool = True):
-        self.config = json.load(open(config_path, encoding="utf-8"))
+                 recovery=None, resume: bool = False):
+        with open(config_path, encoding="utf-8-sig") as stream:
+            self.config = json.load(stream)
+        self._checkpoint = None
         self.device = device
         self.recovery = recovery
         self.resume = resume
@@ -167,15 +170,37 @@ class FlowPipeline:
             self._prog_open = False
             self.progress["done"] += 1
 
+    def _signature(self):
+        files = []
+        for entry in self.entries:
+            pkg = entry["app"]
+            directory = _flow_dir(pkg)
+            files.append(os.path.join(directory, "meta.json"))
+            tasks = meta_tasks(pkg)
+            if tasks is None:
+                tasks = [{"id": "main"}]
+            for task in tasks:
+                if task.get("enabled", True) and _valid_task_id(task.get("id")):
+                    files.append(os.path.join(directory, task["id"] + ".json"))
+        return fingerprint([self.config, ADDR, VM_INDEX], files)
+
     def run(self):
         self.progress["total"] = self._plan_total()
+        path = os.path.join(BASE, "state", "flow_resume.json")
+        if (self.config.get("checkpoint") or {}).get("enabled", True):
+            self._checkpoint = FlowResume(path, self._signature(), self.resume)
+        elif self.resume:
+            raise ValueError("配置已关闭断点记录，无法续跑")
         log.info("[flow_pipeline] 启动（mode=flow），共 %d 个启用 App", len(self.entries))
         log.info("[flow_pipeline] 本次共 %d 个启用任务", self.progress["total"])
         try:
             for idx, entry in enumerate(self.entries, 1):
                 pkg = entry["app"]
                 log.info("[flow_pipeline] (%d/%d) 开始执行 App：%s", idx, len(self.entries), pkg)
+                self._entry_index = idx
                 self._run_app(pkg)
+            if self._checkpoint:
+                self._checkpoint.finish(self.progress["total"])
         finally:
             write_live_idle()  # 61 轮：无论正常结束/异常，归位实时进度（面板不再显示运行中）
 
@@ -228,6 +253,13 @@ class FlowPipeline:
                         log.warning("[flow_pipeline] ⚠ App %s 已判定维护/停服，跳过任务「%s」", pkg, t.get("name", t["id"]))
                         add_failure(pkg, [t["id"]], "已跳过（App 检测到维护画面，疑似停服维护）", pipeline="flow")
                         continue
+                    self._task_key = "%s:%s:%s" % (getattr(self, "_entry_index", 0), pkg, t["id"])
+                    if self._checkpoint and self._task_key in self._checkpoint.done:
+                        if not t.get("always_run"):
+                            log.info("[flow_pipeline] 续跑跳过已完成任务 %s", self._task_key)
+                            continue
+                        self._checkpoint.done.remove(self._task_key)
+                        self._checkpoint.save()
                     self._run_task(pkg, t, app_state=app_state)
                 finally:
                     # 108 轮：没写终态就结束的任务（缺文件/校验失败/被阻断跳过）在此计入「已完成」
@@ -451,6 +483,8 @@ class FlowPipeline:
                 rid = save_run_log(pkg, rec)
             except Exception:  # noqa: BLE001
                 pass
+            if self._checkpoint and contract_status in ("ok", "skipped"):
+                self._checkpoint.complete(self._task_key)
             if rid and contract_status in ("ok", "skipped"):
                 try:
                     auto_resolve(pkg, task_id,

@@ -84,7 +84,13 @@ function norm(v) {
   if (Array.isArray(v)) return v.map(norm);
   if (v && typeof v === 'object') {
     var out = {}, ks = Object.keys(v).filter(function (k) { return !HASH_SKIP[k]; }).sort();
-    for (var i = 0; i < ks.length; i++) out[ks[i]] = norm(v[ks[i]]);
+    for (var i = 0; i < ks.length; i++) {
+      // 已有结构化的等效参数时不把单位、可选 image 前缀计入语义哈希。
+      var key = ks[i];
+      if (key === 'args' && v.op === 'delay' && v.ms != null && !v.random && /^\d+(?:\.\d+)?(?:ms|s)?$/.test(v.args)) continue;
+      out[key] = key === 'args' && v.op === 'tap_image' && v.image ?
+        String(v.args).replace(/^image\s+/i, '') : norm(v[key]);
+    }
     return out;
   }
   return v;
@@ -173,13 +179,22 @@ function mapPrim(st) {
       var useImg = img || firstStr(a);
       return { type: 'action', name: '点击图像', cfg: { op: 'tap_image', image: useImg, threshold: th, times: times, args: raw } };
     }
-    if (nums.length >= 2) return { type: 'action', name: '点击', cfg: { op: 'tap', x: nums[0], y: nums[1], times: times, args: raw } };
+    if (nums.length >= 2) {
+      var tap = { op: 'tap', x: nums[0], y: nums[1], times: times, args: raw };
+      // 不把表达式中的数字常量当作坐标。只编译明确的单击。
+      if (times === 1 && /^(?:\( \d+ , \d+ \)|\d+ (?:, )?\d+)$/.test(raw)) {
+        tap.action = 'adb_tap ' + tap.x + ' ' + tap.y;
+      }
+      return { type: 'action', name: '点击', cfg: tap };
+    }
     var fim = firstStr(a);
     if (fim) return { type: 'action', name: '点击图像', cfg: { op: 'tap_image', image: fim, threshold: th, times: times, args: raw } };
     return { type: 'action', name: '点击', cfg: { op: 'tap', x: null, y: null, times: times, args: raw } };
   }
   if (name === 'delay') {
-    return { type: 'action', name: '延时', cfg: { op: 'delay', ms: msOf(t0), ms_max: msMaxOf(t0), random: msMaxOf(t0) != null, args: raw } };
+    var delay = { op: 'delay', ms: msOf(t0), ms_max: msMaxOf(t0), random: msMaxOf(t0) != null, args: raw };
+    if (a.length === 1 && Number.isSafeInteger(delay.ms) && !delay.random) delay.action = 'wait ' + delay.ms;
+    return { type: 'action', name: '延时', cfg: delay };
   }
   if (name === 'wait' || name === 'wait_gone') {
     var op = name === 'wait_gone' ? 'wait_gone' : (has('image') ? 'wait_image' : (has('text') ? 'wait_text' : (has('key') ? 'wait_key' : 'wait_image')));
@@ -237,7 +252,7 @@ function emitStmt(st, ctx, key, depth) {
     case 'let': return one(ctx, key, 'action', '赋值 ' + st.name, { op: 'assign', var: st.name, expr: textOf(st.value) }, st.line);
     case 'push': return one(ctx, key, 'action', '数组追加', { op: 'arr_push', expr: '' }, st.line);
     case 'call': return one(ctx, key, 'action', '调用 ' + st.sub, { op: 'call', sub: st.sub, args: textOf(st.args) }, st.line);
-    case 'log': return one(ctx, key, 'action', st.level === 'warn' ? '警告' : '日志', { op: 'log', level: st.level, text: textOf(st.text) }, st.line);
+    case 'log': return one(ctx, key, 'print', st.level === 'warn' ? '警告' : '日志', { op: 'log', level: st.level, text: textOf(st.text) }, st.line);
     case 'return': case 'exit': return one(ctx, key, 'action', '结束脚本', { op: 'exit_script' }, st.line);
     case 'prim': var m = mapPrim(st); return one(ctx, key, m.type, m.name, m.cfg, st.line);
     case 'case': case 'default': return null;      // 由 emitSwitch 消费

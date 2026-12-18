@@ -6,9 +6,10 @@ import json
 import os
 import subprocess
 
-ADB = r"D:\MuMuPlayer\nx_main\adb.exe"
-ADDR = "127.0.0.1:16384"
-CUSTOMER_CONFIG = r"D:\MuMuPlayer\vms\MuMuPlayer-12.0-0\configs\customer_config.json"
+from .device import ADB, ADDR, VM_INDEX
+
+_HOME = os.environ.get("AUTOFW_MUMU_HOME") or os.path.dirname(os.path.dirname(ADB))
+CUSTOMER_CONFIG = os.path.join(_HOME, "vms", f"MuMuPlayer-12.0-{VM_INDEX}", "configs", "customer_config.json")
 
 
 class Gate:
@@ -58,12 +59,12 @@ class Gate:
             r = subprocess.run([ADB, "-s", ADDR, "get-state"],
                                capture_output=True, text=True, timeout=5)
             if "device" not in r.stdout.lower():
-                self.issues.append("adb 未就绪（127.0.0.1:16384）——确认模拟器已启动且等待 30-60s")
+                self.issues.append(f"adb 未就绪（{ADDR}）——确认模拟器已启动且等待 30-60s")
         except (subprocess.TimeoutExpired, OSError):
             # 2026-10-24 UX：报错带上实际尝试的路径（此前只说"路径存在"，新手不知去哪改）
             self.issues.append(
                 f"adb 调用失败——未找到 MuMu 自带 adb：{ADB}。"
-                f"若 MuMu 安装在其他位置，请修改 core/gate.py 顶部的 ADB/CUSTOMER_CONFIG 路径")
+                f"若 MuMu 安装在其他位置，请设置 AUTOFW_MUMU_HOME 为安装目录")
 
     def _check_resolution(self):
         """分辨率实查（A4 修复）：adb shell wm size（物理竖屏 1080x1920，逻辑横屏 1920×1080，

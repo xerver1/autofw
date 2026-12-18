@@ -124,6 +124,7 @@
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation:none !important; transition:none !important; } }
   @media (max-width: 640px) { .wrap { padding: 20px 14px 60px; } header { flex-direction: column; align-items: flex-start; } }
 </style>
+<link rel="stylesheet" href="tools.css">
 </head>
 <body>
 <div class="wrap">
@@ -198,7 +199,12 @@ function showErr(el, msg) { el.textContent = msg; el.style.display = "block"; }
 function hideErr(el) { el.style.display = "none"; }
 
 /* ---- 上传 ---- */
-$("drop").addEventListener("click", () => $("fileInput").click());
+$("drop").tabIndex = 0;
+$("drop").setAttribute("role", "button");
+$("drop").addEventListener("keydown", e => {
+  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("fileInput").click(); }
+});
+$("drop").addEventListener("click", e => { if (e.target !== $("fileInput")) $("fileInput").click(); });
 $("drop").addEventListener("dragover", (e) => e.preventDefault());
 $("drop").addEventListener("drop", (e) => {
   e.preventDefault();
@@ -299,7 +305,7 @@ $("btnSubmit").addEventListener("click", async () => {
   $("btnSubmit").disabled = true;
   try {
     const r = await fetch("/api/steps/submit", {
-      method: "POST",
+      method: "POST", signal:AbortSignal.timeout(30000),
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body)
     });
@@ -361,13 +367,21 @@ async function refreshLedger() {
 
 /* ---- 恢复流程 ---- */
 $("btnResume").addEventListener("click", async () => {
-  const r = await fetch("/api/steps/resume", { method: "POST" });
-  const j = await r.json();
-  refreshLedger();
+  $("btnResume").disabled = true;
+  try {
+    const r = await fetch("/api/steps/resume", {method:"POST",signal:AbortSignal.timeout(15000)});
+    const result = await r.json();
+    if (!r.ok || !result.ok) throw Error(result.error || "恢复失败");
+    await refreshLedger();
+  } catch (e) {
+    showErr($("submitErr"), "恢复未确认，请检查台账。" + e.message);
+  } finally {
+    $("btnResume").disabled = false;
+  }
 });
 
 refreshLedger();
-setInterval(refreshLedger, 5000);
+setInterval(() => { if (!document.hidden) refreshLedger(); }, 5000);
 </script>
 </body>
 </html>

@@ -3,6 +3,7 @@
 前台校验双通道：adb dumpsys window + MuMuManager app info（官方 active 字段）。"""
 import json
 import logging
+import os
 import re
 import subprocess
 import time
@@ -84,10 +85,10 @@ def _locate_mumu_tool(name):
     return cand[-1]
 
 
-ADB = _locate_mumu_tool("adb.exe")
+ADB = os.environ.get("ADB_EXE") or _locate_mumu_tool("adb.exe")
 MUMU_MANAGER = _locate_mumu_tool("MuMuManager.exe")
-ADDR = "127.0.0.1:16384"
-VM_INDEX = 0  # 实例索引（多实例时动态取，勿硬编码）
+ADDR = os.environ.get("ADB_ADDR") or "127.0.0.1:16384"
+VM_INDEX = int(os.environ.get("AUTOFW_VM_INDEX", "0"))
 
 
 class BaseDevice:
@@ -183,6 +184,8 @@ class EmulatorDevice(BaseDevice):
             return False
 
     def _probe_addr(self) -> str:
+        if os.environ.get("ADB_ADDR"):
+            return self.addr  # 明确指定设备时不能回退到其他在线实例
         # 探测通道（自 _ensure_addr 提取）：优先 MuMuManager 官方通道读取当前 adb_port
         # （模拟器重启后端口会变），其次解析 adb devices。更新 self.addr 并返回。
         try:

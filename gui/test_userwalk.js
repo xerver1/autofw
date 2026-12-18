@@ -201,4 +201,4 @@ console.log('\n=== 汇总 ===');
 console.log('场景 PASS=' + pass + ' FAIL=' + fail);
 console.log('发现项(' + findings.length + '):');
 findings.forEach(f => console.log('  - ' + f));
-process.exitCode = fail > 0 ? 1 : 0;
+process.exitCode = fail > 0 || findings.length ? 1 : 0;

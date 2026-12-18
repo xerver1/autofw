@@ -35,12 +35,14 @@ httpd.serve_forever()
 
 
 @contextmanager
-def isolated_server():
+def isolated_server(seed=None):
     python = ROOT / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     with tempfile.TemporaryDirectory() as temp:
         for name in ("core", "gui", "adapters"):
             shutil.copytree(ROOT / name, Path(temp) / name,
                             ignore=shutil.ignore_patterns("__pycache__", "templates"))
+        if seed:
+            seed(Path(temp))
         proc = subprocess.Popen([str(python) if python.exists() else sys.executable, "-c", BOOT],
                                 cwd=temp, stdout=subprocess.PIPE, text=True)
         try:
@@ -129,6 +131,11 @@ def check_apps(p, url):
     p.fill(".add-input", "每日签到")
     p.press(".add-input", "Enter")
     expect(p.locator(".task-row")).to_have_count(2)
+    p.click('[data-id="task2"] .more-btn')
+    legacy = p.locator('[data-id="task2"] .legacy-link')
+    expect(legacy).to_be_visible()
+    assert "task=task2&classic=1&from=new" in legacy.get_attribute("href")
+    p.keyboard.press("Escape")
     p.click('[data-id="task2"] .rename-op')
     p.fill(".rename-input", "领取奖励")
     p.evaluate("refresh(true)")

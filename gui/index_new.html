@@ -327,6 +327,8 @@ dialog::backdrop { background:#0b162960; backdrop-filter:blur(3px) }
   .fops { flex-wrap:wrap }
 }
 
+.legacy-link { display:block; padding:8px 12px; text-decoration:none; color:inherit; white-space:nowrap; border-radius:6px }
+.legacy-link:hover { background:var(--bg); color:var(--blue) }
 </style>
 </head>
 <body data-pane="apps">
@@ -390,6 +392,7 @@ dialog::backdrop { background:#0b162960; backdrop-filter:blur(3px) }
       </div>
       <div id="controls" class="row">
         <span class="mini-title" id="miniTitle"></span>
+        <button id="btnResumeFlow" hidden>继续上次</button>
         <button class="primary" id="btnStart" disabled><i data-i="play"></i>启动流水线</button>
         <button id="btnPause" hidden>暂停</button>
         <button class="danger" id="btnStop" hidden><i data-i="stop"></i>停止</button>
@@ -764,6 +767,8 @@ function syncButtons() {
   const locked = !run.ready || run.busy;
   $("btnStart").hidden = run.active || !run.ready;
   $("btnStart").disabled = locked || run.active;
+  $("btnResumeFlow").hidden = !run.resumeFlow || run.active || !run.ready;
+  $("btnResumeFlow").disabled = locked || run.active;
   $("btnPause").hidden = $("btnStop").hidden = !run.active;
   $("btnPause").disabled = $("btnStop").disabled = locked || !run.active;
   $("controls").setAttribute("aria-busy", run.busy);
@@ -798,7 +803,8 @@ function renderStatus(s, session) {
   const name = appList.find(a => a.pkg === pkg)?.name || pkg;
   const label = [name, info.task_name || task].filter(Boolean).join(" / ");
   const mode = panel ? (batch ? "单应用运行" : "单任务运行") : "流水线";
-  run.start = active ? (info.started_at * 1000 || (run.mode === mode && run.start) || Date.now()) : null;
+  run.resumeFlow = !!s.resume_flow;
+  run.start = active ? ((panel ? info.started_at : s.started_at || info.started_at) * 1000 || (run.mode === mode && run.start) || Date.now()) : null;
   Object.assign(run, {ready:true, active, paused, pkg, task, mode, error:failed, panel});
   status("service","服务正常","ok");
   $("updated").textContent = "更新于 " + new Date().toTimeString().slice(0,8);
@@ -884,6 +890,10 @@ async function command(action) {
     syncButtons();
   }
 }
+$("btnResumeFlow").onclick = () => {
+  if (confirm("继续上次未完成的图形流水线？已完成的任务会跳过，标为始终运行的任务会再次执行。请先确认设备当前画面适合继续。"))
+    command(() => post("/api/resume-flow"));
+};
 $("btnStart").onclick = () => {
   if (!appList.some(a => !a.orphan) &&
       !confirm("控制台中暂无流水线应用，服务会按现有 pipeline.json 执行。确认启动？")) return;
@@ -905,6 +915,7 @@ function renderDevice(m) {
   status("mumuAdb", m?.adb_ok ? "已连接" : "未连接", m?.adb_ok ? "ok" : up ? "warn" : "");
   if (!m) for (const id of ["mumuAndroid","mumuAdb"]) status(id,"未知");
   $("mumuState").title = m?.detail || "";
+  $("mumuAdb").title = m?.addr ? `实例 ${m.vm_index ?? 0} · ${m.addr}` : "";
   $("btnMumuStartTop").hidden = up;
   $("btnMumuAdb").hidden = $("btnMumuStop").hidden = !up;
   $("btnMumuStartTop").title = unavailable ? "请检查 MuMu 12 安装目录或刷新设备" : "启动 MuMu 12";
@@ -994,7 +1005,7 @@ function taskRow(a, t) {
     <div class="task-ops row">
       <button class="runfrom-op" data-act="from">${icon("play")}从此运行</button>
       <a class="btn" target="_blank" rel="noopener" href="${canvas(a.pkg,t.id)}">画布 ${icon("open")}</a>
-      ${menu('<button data-act="up">上移</button><button data-act="down">下移</button><button class="danger" data-act="delete">删除任务</button>')}
+      ${menu(`<a class="legacy-link" target="_blank" rel="noopener" href="${canvas(a.pkg,t.id,"&classic=1")}">经典画布</a>` + '<button data-act="up">上移</button><button data-act="down">下移</button><button class="danger" data-act="delete">删除任务</button>')}
     </div>
   </div>`;
 }
@@ -1017,7 +1028,7 @@ function makeRow(a) {
     <div class="actions row">
       <button class="soft app-run-btn" data-act="run">${icon("play")}运行此应用</button>
       <a class="btn flow-link" target="_blank" rel="noopener" href="${canvas(a.pkg,first?.id)}" title="图形化编排">${icon("edit")}编辑</a>
-      ${menu('<button class="plus-btn" data-act="quick">快速添加任务</button>' +
+      ${menu(`<a class="legacy-link" target="_blank" rel="noopener" href="${canvas(a.pkg,first?.id,"&classic=1")}">经典画布</a>` + '<button class="plus-btn" data-act="quick">快速添加任务</button>' +
         (a.orphan ? "" : '<button class="danger app-del-btn" data-act="remove">移出流水线</button>'))}
     </div>
   </div>

@@ -1,0 +1,35 @@
+/* 识别、步骤录入和流水线编排沿用新版控制台的配色。 */
+:root {
+  --bg-deep:#f4f7fc; --glass-card:#fff; --glass-strong:#fff; --glass-input:#fff;
+  --glass-btn:#f3f6fc; --glass-hover:#edf3ff; --border-glass:#dfe6ef; --border-bright:#bfcef0;
+  --gold:#2a60df; --gold-text:#1b50c7; --moon:#667792;
+  --text:#192841; --text-80:#364866; --text-50:#556882; --text-35:#687b96;
+  --ok:#098268; --err:#c5344d; --shadow-card:0 3px 12px #24396008;
+  --shadow-btn:none; --shadow-btn-hover:0 1px 4px #2546ab14; --shadow-input:none;
+  --shadow-focus:0 0 0 3px #2860df1f;
+}
+body { background:var(--bg-deep); font-size:14px }
+body .wrap { width:100%; max-width:1120px }
+body .card,body .approw,body .stepform { border:1px solid var(--border-glass); background:white; border-radius:14px; box-shadow:var(--shadow-card); backdrop-filter:none }
+body h1,body h2 { color:var(--text); letter-spacing:0; text-shadow:none }
+body .apphead,body .result-item,body .step { background:white; border-color:var(--border-glass) }
+body .apphead:hover,body .step:hover,body .result-item:hover { background:#f6f9ff }
+body button,body a.mini,body button.mini,body input,body select,body textarea { border-radius:8px; transition:background .15s,border-color .15s; box-shadow:none }
+body button:hover:not(:disabled) { transform:none; filter:none }
+body button:is(#btnAdd,#btnRun,#btnSubmit,.add):not(:disabled) { color:white; background:var(--gold); border-color:var(--gold); font-weight:500 }
+body #drop { border:1.5px dashed #abc2f1; border-radius:12px; color:#305898; background:#f6f9ff }
+body #drop:hover { background:#edf4ff; transform:none }
+body #drop:focus-visible,body button:focus-visible { outline:2px solid var(--gold); outline-offset:3px }
+body #hint,body #uploadHint { color:var(--text-50) }
+body .stepform :is(input,select) { min-width:0; max-width:100%; border-radius:8px }
+body input[type=checkbox],body input[type=radio] { accent-color:var(--gold) }
+body #ledger { overflow:auto }
+@media(max-width:700px){
+  body .wrap { padding:18px 12px 52px }
+  body .card { padding:14px }
+  body .apphead,body .toolbar,body .step,body .toolbar .stats,body footer { flex-wrap:wrap; gap:8px }
+  body .stepform { padding:10px }
+  body .apphead .appname { min-width:0; overflow-wrap:anywhere }
+  body .apphead .ctrl { flex-basis:100%; justify-content:flex-end }
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}

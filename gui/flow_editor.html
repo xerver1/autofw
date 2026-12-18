@@ -649,12 +649,14 @@ body.no-anim *, body.no-anim *::before, body.no-anim *::after { animation:none !
 .split-wrap.collapse-r .expand-l{display:block;}
 .split-wrap.collapse-l .expand-r{display:block;}
 </style>
+  <script src="editor_store.js"></script>
   <script src="flow_to_dsl.js"></script>
   <script src="export_md.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs/loader.js"></script>
 <script>
-  if (typeof window.require !== "undefined" && window.require.config) {
-    window.require.config({ paths: { vs: "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs" } });
+  if (new URLSearchParams(location.search).get("classic") !== "1") {
+    const sheet = document.createElement("link");
+    sheet.rel = "stylesheet"; sheet.href = "studio.css";
+    document.head.append(sheet);
   }
 </script>
 </head>
@@ -686,7 +688,7 @@ body.no-anim *, body.no-anim *::before, body.no-anim *::after { animation:none !
       <button class="tbtn" id="btnExport" title="把当前任务的全部流程（含子图）导出为 JSON 文件备份">导出JSON</button>
       <button class="tbtn" id="btnImport" title="从导出的 JSON 文件恢复流程（覆盖当前任务的全部内容，可撤销）">导入</button>
       <button class="tbtn" id="btnSnapshot" title="把当前画布截为 PNG 图片保存">快照PNG</button>
-      <button class="tbtn" id="btnVersions" title="查看历史版本，可恢复任一版本到画布（恢复后需点保存落盘）">🕘版本历史</button>
+      <button class="tbtn" id="btnVersions" title="查看历史版本并恢复到画布">🕘版本历史</button>
       <button class="tbtn" id="btnLogs">运行记录</button>
     </div>
   </div>
@@ -870,6 +872,9 @@ function toast(msg, kind) {
 async function api(path, method, body) {
   const opt = { method: method || "GET", headers: {} };
   if (body !== undefined) { opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
+  if (method === "POST" && (path === flowBase() || path.endsWith("/validate"))) {
+    opt.signal = AbortSignal.timeout(15000);
+  }
   const r = await fetch(path, opt);
   const d = await r.json().catch(() => ({}));
   return d;
@@ -1306,7 +1311,7 @@ const PKG = QP.get("pkg") || "default";
 const TASK = QP.get("task") || null;   // 子任务模式：?pkg=..&task=.. 时按任务读存 flow
 const FOCUS = QP.get("focus") === "1"; // 61 轮：流水线跟随模式 ?focus=1 — 轮询 /api/pipeline/live 自动定位运行节点
 const FOLLOW = QP.get("follow") === "1"; // 71 轮：run-all 跟随模式 ?follow=1 — 轮询 runstatus 定位当前任务运行节点
-const LSKEY = "autofw_flow_" + PKG + (TASK ? "_" + TASK : "");  // 草稿按任务隔离
+let LSKEY = "autofw_flow_" + PKG + (TASK ? "_" + TASK : "");  // 草稿按任务隔离
 
 /* ================= 状态 ================= */
 let S = {
@@ -1357,7 +1362,7 @@ async function loadFlow() {
           const first = fl.flows[0];
           const q = "flow_editor.html?pkg=" + encodeURIComponent(first.pkg)
             + (first.tasks && first.tasks.length ? "&task=" + encodeURIComponent(first.tasks[0].id) : "");
-          location.replace(q);
+          location.replace(q + (QP.get("classic") === "1" ? "&classic=1" : ""));
           return;
         }
       } catch (e) { /* 列表不可用时降级为新建提示 */ }
@@ -1365,18 +1370,24 @@ async function loadFlow() {
     toast("当前工作流不存在：请从左侧任务列表选择已有工作流，或点「＋新增任务」新建", "err");
     return;
   }
-  S.pkg = d.pkg; S.name = d.name; S.version = d.version;
+  if (!d.graph || !Array.isArray(d.graph.nodes)) throw Error("任务数据不完整，已停止加载");
+  if (!S.task && d.resolved_task) {
+    S.task = d.resolved_task;
+    LSKEY = "autofw_flow_" + PKG + "_" + S.task;
+  }
+  S.pkg = d.pkg || PKG; S.name = d.name; S.version = d.version ?? 0;
+  S._savedName = d.name;
+  saveStatus("已保存");
   S.graph = d.graph || { nodes: [], edges: [] };
   S.subgraphs = d.subgraphs || {};
   S._savedSig = flowSig(S.graph, S.subgraphs);  // 84 轮：已保存内容指纹（无变化不重复写版本）
-  reconcileAllTaps(); reconcileAllSwipes(); // 加载即自愈：双源脱节节点自动对齐（tap+swipe，2026-10-11）
+  // 已保存动作按原样读取。打开、校验和试跑不能自动改写历史坐标。
   UndoSys.reset(); UndoSys.push("基线");     // 83 轮：撤销基线（切任务/刷新重置）
   S.dirty = false;
   rolesDirty();
   enterCtx(null);
   // 58 轮：打开画布视野对准有节点的区域（避免打开即展示空白区）
-  // T5：先 render 让 nodeEls 就绪，centerViewOnContent 才能按真实节点尺寸居中
-  render(); centerViewOnContent();
+  if (!window.studioRefresh) { centerViewOnContent(); refreshView(); }
   // 名称由 renderCrumb 渲染；此处不再写不存在的 #flowName（原 P1：空引用 TypeError 导致草稿恢复等初始化中断）
   $("vBadge").textContent = "v" + S.version;
   // 本地草稿恢复提示
@@ -1387,20 +1398,20 @@ async function loadFlow() {
       // 61d 轮：容差回归 0 —— 61c 加的 +1000 会吞掉"保存后 1 秒内"的真改动（实测 3 样本 2 次漏报）。
       // 误报已由「saveFlow 成功后清草稿」根除，此处无需再放宽：草稿存在 == 确有未保存改动。
       const updMs = d.updated ? Date.parse(d.updated.replace(" ", "T")) : 0;
-      if (lsd.ts > updMs) {
+      if (lsd.ts > updMs || lsd.version !== undefined) {
         /* 91 轮：先比内容指纹——草稿与服务器内容一致时静默清掉不弹横幅。
            事故现场：测试期旧草稿(13:37)时间戳 > 服务器旧时间 → 用户每次刷新都见横幅，
            但草稿内容早已落盘（或已过期），弹了只会诱导用户「恢复」把新数据滚回去。 */
-        const draftSig = flowSig(lsd.graph, lsd.subgraphs);
+        const draftSig = flowSig(lsd.graph, lsd.subgraphs, lsd.name);
         const serverSig = flowSig(S.graph, S.subgraphs);
         if (draftSig === serverSig) {
           localStorage.removeItem(LSKEY);
           return;
         }
         const bar = $("restoreBar");
-        bar.innerHTML = "检测到本地草稿（保存于 " + new Date(lsd.ts).toLocaleTimeString() + "），比服务器新：<button class='tbtn' id='rYes'>恢复草稿</button><button class='tbtn' id='rNo'>用服务器版本</button>";
+        bar.innerHTML = "检测到本地草稿（保存于 " + new Date(lsd.ts).toLocaleTimeString() + "），与服务器内容不同：<button class='tbtn' id='rYes'>恢复草稿</button><button class='tbtn' id='rNo'>用服务器版本</button>";
         bar.style.display = "block";
-        $("rYes").onclick = () => { S.graph = lsd.graph; S.subgraphs = lsd.subgraphs; S.dirty = true; rolesDirty(); enterCtx(null);
+        $("rYes").onclick = () => { S.graph = lsd.graph; S.subgraphs = lsd.subgraphs; S.name = lsd.name || S.name; S.dirty = true; rolesDirty(); enterCtx(null);
           try { localStorage.removeItem("dsl_draft_" + PKG + (TASK ? "_" + TASK : "")); } catch (e) {} // 画布草稿恢复后清代码草稿：两份草稿语义已分叉，保留会让旧代码再次覆盖新画布（2026-08-29 坐标回滚链）
           markDirty(); // 61c 轮：恢复后走正常保存链路（写新草稿 + 2s 后自动保存；保存成功会清草稿），避免残留草稿反复提示
           render(); centerViewOnContent(); bar.style.display = "none"; toast("已恢复本地草稿，正在自动保存…", "ok"); };
@@ -1410,101 +1421,6 @@ async function loadFlow() {
   } catch (e) { /* localStorage 不可用则忽略 */ }
   render();
 }
-async function saveFlow(silent) {
-  if (!S.graph.nodes.length && !S.dirty && silent) return;
-  // 84 轮：内容与已保存版本完全一致时跳过写盘（消除自动保存造成的版本号漂移）
-  const _sigNow = flowSig(S.graph, S.subgraphs);
-  if (S._savedSig !== undefined && _sigNow === S._savedSig) {
-    S.dirty = false;
-    /* 91 轮：手动保存撞上自动保存已跑完时，别再说"无改动"——用户刚改过东西，
-       这话让人以为改动丢了。改成人话：报当前版本号 + 自动保存时间（logAuto 记录最近一次）。 */
-    if (!silent) {
-      /* logTabs.auto 是自动保存记录（logAuto 写入，尾条=最近一次） */
-      const lastAuto = (window.logTabs && logTabs.auto.length) ? logTabs.auto[logTabs.auto.length - 1] : "";
-      const m = /已保存 v(\d+)（(.+?)）/.exec(lastAuto);
-      toast(m ? "内容已是最新（v" + m[1] + "，" + m[2] + " 已自动保存）" : "内容已是最新（v" + S.version + "）", "");
-    }
-    return;
-  }
-  backupLocal();                                              // 61d：先备份（草稿=待保存快照）
-  const sigSaved = flowSig(S.graph, S.subgraphs);              // 61d：本次提交内容指纹
-  const d = await api(flowBase(), "POST", {
-    name: S.name, graph: S.graph, subgraphs: S.subgraphs,
-  });
-  if (d.ok) { S.version = d.version; $("vBadge").textContent = "v" + S.version; S.dirty = false; S._savedSig = sigSaved;
-    // 61d 轮：延后一拍再清理 —— markDirty 定时器里紧跟的 backupLocal 会同步补写一份内容相同的草稿，
-    // 直接清会误删；等它落盘后按【内容指纹】判断：与本次提交一致 → 清（无意义快照）；
-    // 不一致 → 说明保存期间又产生了新改动，必须保留（否则改动既不在服务器、草稿也没了）。
-    setTimeout(() => {
-      try {
-        const s = localStorage.getItem(LSKEY);
-        if (!s) return;
-        const dj = JSON.parse(s);
-        if (dj && flowSig(dj.graph, dj.subgraphs) === sigSaved) localStorage.removeItem(LSKEY);
-        else S.dirty = true;   // 草稿含未保存改动：保持脏标记，交给后续自动保存
-      } catch (e) { /* 忽略 */ }
-    }, 0);
-    if (!silent) toast("已保存 v" + d.version, "ok"); logAuto("已保存 v" + d.version + "（" + new Date().toLocaleTimeString() + "）");
-  } else {
-    // T1 修复：服务器内部错误术语映射为人类可读文案
-    var errMsg = d.error || "未知错误";
-    if (/工作流不存在/.test(errMsg)) errMsg = "当前工作流不存在，请先从左侧任务列表选择已有工作流，或新建任务";
-    else if (/任务不存在/.test(errMsg)) errMsg = "当前任务不存在，请切换其他任务";
-    toast("保存失败：" + errMsg, "err");
-  }
-}
-function backupLocal() {
-  try { localStorage.setItem(LSKEY, JSON.stringify({ ts: Date.now(), graph: S.graph, subgraphs: S.subgraphs })); }
-  catch (e) { /* 超出配额忽略 */ }
-}
-/* 61d 轮：流程内容指纹（用于判断"草稿是否就是刚保存的那份内容"）。
-   markDirty 是红线禁改，其定时器顺序为「saveFlow → backupLocal」会在保存后补写一份内容相同的草稿；
-   靠时间戳无法区分它和"保存期间产生的真改动"，改用内容指纹即可精确区分。 */
-function flowSig(g, subs) {
-  try {
-    // 90 轮：子图边/位置入指纹，修『子图连线保存被判无改动』盲区
-    const nodeSig = (ns) => {
-      let t = ns.length + "|";
-      for (let i = 0; i < ns.length; i++) {
-        const n = ns[i] || {}, p = n.pos || {}, c = n.config || n.cfg || {};
-        t += n.id + "@" + (p.x | 0) + "," + (p.y | 0) + ":" +
-          (c.action || c.kind || c.op || "") + (c.image || "") + (c.text || "") +
-          (c.delay_ms == null ? "" : c.delay_ms) + (c.max_iter == null ? "" : c.max_iter) +
-          (c.invert ? "1" : "") + (c.region_match ? JSON.stringify(c.region_match) : "") +
-          // 93 轮：tap_src/tap_offset 入指纹——否则用户只改「点击位置来源」开关保存时
-          // 会被「无改动」指纹闸吞掉（第 90 轮事故同款）
-          // 94 轮：tap_max_age 同样入指纹（改新鲜度上限保存不得被误判无改动）
-          (c.tap_src || "") + (c.tap_offset ? JSON.stringify(c.tap_offset) : "") + (c.tap_max_age != null ? "@" + c.tap_max_age : "") + ";";
-      }
-      return t;
-    };
-    const edgeSig = (es) => {
-      let t = es.length + "#";
-      for (let i = 0; i < es.length; i++) {
-        const e = es[i] || {};
-        t += (e.from || "") + "->" + (e.to || "") + ":" + (e.label || "") + ";";
-      }
-      return t;
-    };
-    let s = nodeSig((g && g.nodes) || []) + "|" + edgeSig((g && g.edges) || []) + "|";
-    const ks = Object.keys(subs || {}).sort();
-    for (let i = 0; i < ks.length; i++) {
-      const sg = subs[ks[i]] || {};
-      s += ks[i] + "[" + nodeSig(sg.nodes || []) + "|" + edgeSig(sg.edges || []) + "],";
-    }
-    return s;
-  } catch (e) { return "err" + Date.now(); }
-}
-let saveTimer = null;
-function markDirty() {
-  if (S.previewing) return; // 节点库预览态的属性修改仅作用于内存节点，不弄脏流程
-  S.dirty = true;
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => { saveFlow(true); backupLocal(); }, 2000);
-  backupLocal();
-}
-setInterval(() => { if (S.dirty) saveFlow(true); }, 10000); // 10 秒自动保存
-
 /* ================= 子任务：任务名显示 / 切换 / 新增 ================= */
 async function loadTaskMeta() {
   const label = $("taskLabel"), sel = $("taskSwitch");
@@ -1599,7 +1515,7 @@ async function deleteSidebarTask(task) {
     toast("已删除任务", "ok");
     if (task.id === (S.task || "")) {
       /* 删除的是当前任务：回到默认任务 */
-      location.href = "flow_editor.html?pkg=" + encodeURIComponent(S.pkg);
+      clearTimeout(saveTimer); S.dirty = false; location.href = editorUrl(null);
     } else {
       loadTaskMeta();
     }
@@ -1628,6 +1544,10 @@ function startSidebarRename(item, task) {
     try {
       const r = await api("/api/apps/tasks/" + encodeURIComponent(S.pkg) + "/rename", "POST", { id: task.id, name });
       if (!r || r.ok === false) throw new Error((r && r.error) || "改名失败");
+      if (task.id === S.task) {
+        S.name = S._savedName = name;
+        if (!S.dirty) S._savedSig = flowSig(S.graph, S.subgraphs);
+      }
       task.name = name;
       nameSpan.textContent = name;
       input.replaceWith(nameSpan);
@@ -1642,8 +1562,8 @@ function startSidebarRename(item, task) {
 }
 async function switchTaskBySidebar(tid) {
   if (tid === (S.task || "")) return;
-  if (S.dirty) { try { await saveFlow(true); } catch (e) { /* 忽略 */ } }
-  location.href = "flow_editor.html?pkg=" + encodeURIComponent(S.pkg) + (tid ? "&task=" + encodeURIComponent(tid) : "");
+  if (!await readyToLeave()) return;
+  location.href = editorUrl(tid);
 }
 /* 侧边栏收起/展开（localStorage 记忆；URL 参数 ?tb=closed 可强制收起便于预览） */
 (function initTaskbar() {
@@ -1669,8 +1589,8 @@ $("taskSwitch").onchange = async (ev) => {
     return;
   }
   if (v === (S.task || "")) return;
-  if (S.dirty) { try { await saveFlow(true); } catch (e) { /* 忽略 */ } }
-  const url = "flow_editor.html?pkg=" + encodeURIComponent(S.pkg) + (v ? "&task=" + encodeURIComponent(v) : "");
+  if (!await readyToLeave()) return;
+  const url = editorUrl(v);
   location.href = url;   // 同页跳转，切换任务
 };
 async function createTask() {
@@ -1695,6 +1615,7 @@ async function createTask() {
     input.disabled = true;
     input.placeholder = "创建中…";
     try {
+      if (!await readyToLeave()) { row.remove(); return; }
       const d = await api("/api/apps/tasks/" + encodeURIComponent(S.pkg) + "/add", "POST", { name });
       if (!d || !d.ok) throw new Error((d && d.error) || "未知错误");
       let tid = (d.task && d.task.id) || d.id || null;
@@ -1705,7 +1626,7 @@ async function createTask() {
           if (hit) tid = hit.id;
         } catch (e) { /* 忽略 */ }
       }
-      if (tid) location.href = "flow_editor.html?pkg=" + encodeURIComponent(S.pkg) + "&task=" + encodeURIComponent(tid);
+      if (tid) location.href = editorUrl(tid);
       else { toast("已创建任务「" + name + "」", "ok"); loadTaskMeta(); }
     } catch (e) {
       toast("新增任务失败：" + e.message, "err");
@@ -1724,7 +1645,7 @@ function enterCtx(nodeId) {
     if (!sub) { S.subgraphs[nodeId] = { nodes: [], edges: [] }; }
     S.ctx = { path: (S.ctx ? S.ctx.path : []).concat(nodeId), nodes: S.subgraphs[nodeId].nodes, edges: S.subgraphs[nodeId].edges };
   }
-  S.sel = null;
+  S.sel = null; clearMultiSelect();
   rolesDirty();
   renderCrumb(); renderProps(); render();
 }
@@ -1758,7 +1679,7 @@ function renderCrumb() {
       const id = cur[i];
       S.ctx = { path: cur.slice(0, i + 1), nodes: S.subgraphs[id].nodes, edges: S.subgraphs[id].edges };
     }
-    rolesDirty();
+    S.sel = null; clearMultiSelect(); rolesDirty();
     renderCrumb(); renderProps(); render();
   });
   // 子图上下文中显示「返回主画布」按钮
@@ -1991,7 +1912,11 @@ const UndoSys = {
       var d = JSON.parse(this.stack[this.idx].st);
       S.graph = d.g; S.subgraphs = d.s;
       S.sel = null; S.multiSel = null;
-      rolesDirty(); markDirty(); renderProps(); render();
+      if (S.ctx) {
+        const sub = S.subgraphs[S.ctx.path.at(-1)];
+        S.ctx = sub ? {path:S.ctx.path, nodes:sub.nodes, edges:sub.edges} : null;
+      }
+      rolesDirty(); markDirty(); renderCrumb(); renderProps(); render();
       toast(msg, "ok");
     } catch (e) { toast("撤销恢复失败：" + e.message, "err"); }
   }
@@ -1999,7 +1924,7 @@ const UndoSys = {
 /* mutator 包装：变更完成后压栈（function 声明已提升，可安全提前引用） */
 (function () {
   var _addNode = addNode;
-  addNode = function (type, x, y) { var n = _addNode(type, x, y); UndoSys.push("添加节点"); return n; };
+  addNode = function (type, x, y, template) { var n = _addNode(type, x, y, template); UndoSys.push("添加节点"); return n; };
   var _addEdge = addEdge;
   addEdge = function (f, t, l) { var before = ctxEdges().length; _addEdge(f, t, l); if (ctxEdges().length !== before) UndoSys.push("连线"); };
   var _delNode = delNode;
@@ -2032,20 +1957,24 @@ function undoGuardDelete(ids) {
   return window.confirm(msg);
 }
 
-function addNode(type, x, y) {
+function addNode(type, x, y, template) {
   const nid = uid("n");
   const node = { id: nid, type, name: TYPE_META[type].label, pos: { x, y }, config: defaultNodeConfig(type) };
   if (type === "loop_for" || type === "loop_while" || type === "loop_do_while" || type === "loop_for_each") {
     S.subgraphs[nid] = { nodes: [], edges: [] };
   }
+  if (template?.action) node.config.action = template.action;
+  if (template?.palLabel) node.name = template.palLabel;
   ctxNodes().push(node);
+  // 从模板拖入时先退出只读预览，确保新增也会触发自动保存。
+  S.previewing = false;
+  S.sel = { kind: "node", id: nid };
+  clearMultiSelect();
   rolesDirty();
   markDirty(); render();
   // 新增节点 200ms 淡入（scale 0.98→1）
   const nEl = nodeEls.get(nid);
   if (nEl) { nEl.classList.add("node-new"); setTimeout(() => nEl.classList.remove("node-new"), 260); }
-  // 原 P1：selectNode 未定义（ReferenceError 导致节点不选中、示例骨架中断）——改为与点击选中一致的逻辑
-  S.sel = { kind: "node", id: nid };
   renderProps();
   return node;
 }
@@ -2194,6 +2123,14 @@ function render() {
   renderNodes();
   renderLinks();
   renderMinimap();
+  window.studioRefresh?.();
+}
+// 平移和缩放只影响容器，不改变端口和连线的世界坐标。
+function refreshView() {
+  closeChildrenCard();
+  $("viewport").style.transform = `translate(${S.view.x}px,${S.view.y}px) scale(${S.view.scale})`;
+  renderZoomCtl();
+  positionMinimapView();
 }
 function nodePos(n) { return { x: n.pos.x, y: n.pos.y }; }
 /* ---- switch_case 多端口辅助 ---- */
@@ -2245,18 +2182,27 @@ function renderNodes() {
   const runChildKeys = new Set();
   const actRec = runActiveNode();
   if (actRec) (findNodeCtxPath(actRec.id) || []).forEach((k) => runChildKeys.add(k));
+  const inputs = new Set(), ports = new Map();
+  for (const edge of ctxEdges()) {
+    inputs.add(edge.to);
+    if (!ports.has(edge.from)) ports.set(edge.from, new Set());
+    ports.get(edge.from).add(edge.label || "");
+  }
   const seen = new Set();
   nodes.forEach((n) => {
     seen.add(n.id);
     let el = nodeEls.get(n.id);
     // switch_case 端口数随 cases 变化：变化则重建节点元素以刷新端口
-    if (el && n.type === "switch_case" && el.dataset.caseSig !== switchCaseSig(n)) {
+    if (el && (el.boundNode !== n || el.dataset.kind !== n.type ||
+        (n.type === "switch_case" && el.dataset.caseSig !== switchCaseSig(n)))) {
       el.remove(); nodeEls.delete(n.id); el = null;
     }
     if (!el) {
       el = document.createElement("div");
       el.className = "node";
       el.dataset.nid = n.id;
+      el.dataset.kind = n.type;
+      el.boundNode = n;
       el.innerHTML =
         '<span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>' +
         '<span class="port in" data-p="in"></span>' +
@@ -2264,7 +2210,7 @@ function renderNodes() {
         (n.type === "condition" || n.type === "if_else" || n.type === "else_if" ? '<span class="port outT" data-p="outT" title="true 分支"></span><span class="port outF" data-p="outF" title="false 分支"></span>' : "") +
         (n.type === "switch_case" ? switchCasePortHTML(n) : "") +
         '<span class="pulse-dot"></span>' +
-        '<div class="ntype">' + TYPE_META[n.type].ico + " " + TYPE_META[n.type].sub + "</div>" +
+        '<div class="ntype">' + (window.studioHeader?.(n.type) || TYPE_META[n.type].ico + " " + TYPE_META[n.type].sub) + "</div>" +
         '<div class="nname"></div><div class="ncfg"></div>' +
         '<span class="nstatus"></span>' +
         (n.type.indexOf("loop_") === 0 ? '<span class="nopen">⤢ 循环体</span>' : "") +
@@ -2302,14 +2248,9 @@ function renderNodes() {
       el.style.setProperty("--branch", (rc.depth >= 2 && rc.branch) ? (THEME.colors[rc.branch] || "transparent") : "transparent");
     }
     // 端口连接状态（已连 = 墨点实心）
-    let inC = false, outC = false, outTC = false, outFC = false;
-    ctxEdges().forEach((ed) => {
-      if (ed.to === n.id) inC = true;
-      if (ed.from !== n.id) return;
-      if (ed.label === "true") outTC = true;
-      else if (ed.label === "false") outFC = true;
-      else outC = true;
-    });
+    const outputs = ports.get(n.id);
+    const inC = inputs.has(n.id), outC = !!outputs;
+    const outTC = outputs?.has("true") || false, outFC = outputs?.has("false") || false;
     const qp = (s) => el.querySelector(s);
     const pIn = qp(".port.in"), pOut = qp(".port.out"), pT = qp(".port.outT"), pF = qp(".port.outF");
     if (pIn) pIn.classList.toggle("connected", inC);
@@ -2320,7 +2261,7 @@ function renderNodes() {
     if (n.type === "switch_case") {
       el.querySelectorAll(".port.out.case").forEach((pe) => {
         pe.classList.toggle("connected",
-          ctxEdges().some((ed) => ed.from === n.id && (ed.label || "") === (pe.dataset.label || "")));
+          outputs?.has(pe.dataset.label || "") || false);
       });
     }
     el.querySelector(".nname").textContent = n.name;
@@ -2416,7 +2357,8 @@ function renderLinks() {
   const edges = ctxEdges();
   const NS = "http://www.w3.org/2000/svg";
   // 清理旧元素（仅此层的 path/knob/label）
-  while (svg.firstChild) svg.removeChild(svg.firstChild);
+  _mmMap = null;
+  svg.replaceChildren();
   edges.forEach((e) => {
     const from = nodeById(e.from), to = nodeById(e.to);
     if (!from || !to) return;
@@ -2779,7 +2721,8 @@ function renderMinimap() {
   const svg = $("mmSvg");
   if (!svg) return;
   const NS = "http://www.w3.org/2000/svg";
-  while (svg.firstChild) svg.removeChild(svg.firstChild);
+  _mmMap = null;
+  svg.replaceChildren();
   const nodes = ctxNodes();
   if (!nodes.length) return;
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -2788,17 +2731,17 @@ function renderMinimap() {
     maxX = Math.max(maxX, n.pos.x + 140); maxY = Math.max(maxY, n.pos.y + 50);
   });
   const pad = 10;
-  const W = 200, H = 120;
+  const W = 200, H = svg.clientHeight || 120;
   const sc = Math.min((W - 2 * pad) / Math.max(1, maxX - minX), (H - 2 * pad) / Math.max(1, maxY - minY));
   const padX = (W - (maxX - minX) * sc) / 2, padY = (H - (maxY - minY) * sc) / 2;
-  _mmMap = { minX, minY, sc, padX, padY };
+  _mmMap = { minX, minY, sc, padX, padY, W, H };
   const X = (wx) => padX + (wx - minX) * sc;
   const Y = (wy) => padY + (wy - minY) * sc;
   // 连线：细线同角色色（71d 轮：数据流向可见）
   const edges = ctxEdges();
-  const roles = getRoles().byEdge;
+  const byId = new Map(nodes.map(node=>[node.id,node]));
   edges.forEach((e) => {
-    const f = nodeById(e.from), t = nodeById(e.to);
+    const f = byId.get(e.from), t = byId.get(e.to);
     if (!f || !t || f.pos.x == null || t.pos.x == null) return;
     const line = document.createElementNS(NS, "line");
     line.setAttribute("x1", X(f.pos.x + 140)); line.setAttribute("y1", Y(f.pos.y + 25));
@@ -2842,16 +2785,26 @@ function renderMinimap() {
     svg.appendChild(rect);
   });
   // 视口框：半透明填充 + 实线圆角边框（71d 轮：替换虚线）
-  const vw = $("stage").clientWidth / S.view.scale, vh = $("stage").clientHeight / S.view.scale;
-  const vx = X(-S.view.x / S.view.scale), vy = Y(-S.view.y / S.view.scale);
-  const vp = document.createElementNS(NS, "rect");
-  vp.setAttribute("x", Math.max(0, vx)); vp.setAttribute("y", Math.max(0, vy));
-  vp.setAttribute("width", Math.min(vw * sc, W)); vp.setAttribute("height", Math.min(vh * sc, H));
+  const vp = _mmMap.viewport = document.createElementNS(NS, "rect");
   vp.setAttribute("rx", "2");
   vp.setAttribute("fill", "rgba(44,47,42,0.16)");
   vp.setAttribute("stroke", "var(--ink)");
   vp.setAttribute("stroke-width", "1.6");
   svg.appendChild(vp);
+  positionMinimapView();
+}
+
+function positionMinimapView() {
+  if (!_mmMap?.viewport) return;
+  const {viewport:vp, minX, minY, sc, padX, padY, W, H} = _mmMap;
+  const x = padX + (-S.view.x / S.view.scale - minX) * sc;
+  const y = padY + (-S.view.y / S.view.scale - minY) * sc;
+  const right = x + $("stage").clientWidth * sc / S.view.scale;
+  const bottom = y + $("stage").clientHeight * sc / S.view.scale;
+  vp.setAttribute("x", Math.max(1, x));
+  vp.setAttribute("y", Math.max(1, y));
+  vp.setAttribute("width", Math.max(0, Math.min(W-1, right) - Math.max(1, x)));
+  vp.setAttribute("height", Math.max(0, Math.min(H-1, bottom) - Math.max(1, y)));
 }
 /* 58 轮：小地图点击跳转——把点击点反解为世界坐标并居中到画布视口 */
 $("mmSvg").addEventListener("click", (e) => {
@@ -2860,13 +2813,13 @@ $("mmSvg").addEventListener("click", (e) => {
   const rect = $("mmSvg").getBoundingClientRect();
   // canvas 内部 300×192，CSS 显示 150×96 → 先换算内部坐标再反解世界坐标
   const mx = (e.clientX - rect.left) / rect.width * 200;
-  const my = (e.clientY - rect.top) / rect.height * 120;
+  const my = (e.clientY - rect.top) / rect.height * _mmMap.H;
   const wx = (mx - _mmMap.padX) / _mmMap.sc + _mmMap.minX;
   const wy = (my - _mmMap.padY) / _mmMap.sc + _mmMap.minY;
   const st = $("stage");
   S.view.x = st.clientWidth / 2 - wx * S.view.scale;
   S.view.y = st.clientHeight / 2 - wy * S.view.scale;
-  render(); renderZoomCtl();
+  refreshView();
 });
 
 /* 62 轮：minimap 拖动视口框——按住拖动，把拖动增量反向映射为画布视口平移 */
@@ -2883,7 +2836,7 @@ $("mmSvg").addEventListener("mousedown", (e) => {
     const dyCss = (ev.clientY - start.my);
     S.view.x = start.vx - dxCss / _mmMap.sc * S.view.scale;
     S.view.y = start.vy - dyCss / _mmMap.sc * S.view.scale;
-    clampView(); render(); renderZoomCtl();
+    clampView(); refreshView();
     window._mmDragged = true;
   };
   const up = () => {
@@ -2904,6 +2857,7 @@ $("mmSvg").addEventListener("mousedown", (e) => {
     if (pref === "1") mm.classList.add("collapsed");
     const setCollapsed = (v) => {
       mm.classList.toggle("collapsed", v);
+      if (!v) renderMinimap();
       btn.title = v ? "展开小地图" : "收起";
       try { localStorage.setItem(key, v ? "1" : "0"); } catch (e) {}
     };
@@ -2920,7 +2874,7 @@ $("mmSvg").addEventListener("wheel", (e) => {
   const horizontal = e.shiftKey || canvasContentAspect() === "h";
   if (horizontal) { S.view.x -= e.deltaY + e.deltaX; }
   else { S.view.y -= e.deltaY + e.deltaX; }
-  clampView(); render(); renderZoomCtl();
+  clampView(); refreshView();
 }, { passive: false });
 
 
@@ -2945,7 +2899,7 @@ function clampView() {
 /* 58 轮：把画布视野对准当前上下文有节点的区域（打开画布不再停在默认原点附近的空白处）
  * T5：用节点真实渲染尺寸（nodeEls 的 offset 宽高）算包围盒，避免高度按固定 50 估算导致整体偏上/偏下；
  *     节点元素尚未渲染时回退 140×50，保证非渲染路径（如纯逻辑调用）行为不变。 */
-function centerViewOnContent() {
+function centerViewOnContent(fit = false) {
   const nodes = ctxNodes();
   if (!nodes.length) return;
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -2957,6 +2911,10 @@ function centerViewOnContent() {
     maxX = Math.max(maxX, (n.pos.x || 0) + w); maxY = Math.max(maxY, (n.pos.y || 0) + h);
   });
   const st = $("stage");
+  if (fit && st.clientWidth && st.clientHeight) {
+    S.view.scale = Math.max(0.25, Math.min(1.15, (st.clientWidth - 64) / (maxX - minX),
+      (st.clientHeight - 120) / (maxY - minY)));
+  }
   const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
   S.view.x = st.clientWidth / 2 - cx * S.view.scale;
   S.view.y = st.clientHeight / 2 - cy * S.view.scale;
@@ -3058,7 +3016,7 @@ function zoomAt(mx, my, factor) {
   S.view.x = mx - ((mx - S.view.x) / S.view.scale) * ns;
   S.view.y = my - ((my - S.view.y) / S.view.scale) * ns;
   S.view.scale = ns;
-  render(); renderZoomCtl();
+  refreshView();
 }
 stage.addEventListener("wheel", (e) => {
   e.preventDefault();
@@ -3070,7 +3028,7 @@ stage.addEventListener("wheel", (e) => {
   if (horizontal) { S.view.x -= e.deltaY + e.deltaX; }
   else { S.view.y -= e.deltaY + e.deltaX; }
   clampView();
-  render(); renderZoomCtl();
+  refreshView();
 }, { passive: false });
 
 /* 53 轮：缩放控件事件（中心缩放=stage 视口中心） */
@@ -3206,7 +3164,7 @@ window.addEventListener("mousemove", (e) => {
   if (panning) {
     S.view.x += e.clientX - panning.x; S.view.y += e.clientY - panning.y;
     panning = { x: e.clientX, y: e.clientY };
-    render();
+    refreshView();
   }
   if (boxSel) {
     boxSel.w = e.clientX - boxSel.startX; boxSel.h = e.clientY - boxSel.startY;
@@ -3382,8 +3340,10 @@ function bindNodeEvents(el, n) {
       window.removeEventListener("mousemove", move);
       window.removeEventListener("mouseup", up);
       el.classList.remove("dragging");
-      markDirty();
-      if (n.pos.x !== start.nx || n.pos.y !== start.ny) UndoSys.push("移动节点");  // 83 轮
+      if (n.pos.x !== start.nx || n.pos.y !== start.ny) {
+        UndoSys.push("移动节点");
+        markDirty();
+      }
     };
     window.addEventListener("mousemove", move);
     window.addEventListener("mouseup", up);
@@ -5688,18 +5648,23 @@ async function doRun(mock, startNodeId, subLabel) {
   // 45g 轮：hudOrig 文字快照有竞态（上一轮运行态残留时快照=「运行中 m:ss」，恢复即卡死）——
   // 文字一律由 updateRunBtns 归一化（45d2 已无条件恢复默认），busy 态只管 disabled；
   // 另加 15s 超时保险：无论 fetch 挂起/异常逃逸/竞态，超时强制恢复，永不再永久卡死
+  if (S.starting) return;
+  S.starting = true;
+  $("btnRun").disabled = $("btnMock").disabled = true;
   const hudBtns = [$("btnRunFromSel"), $("btnMockFromSel")].filter(Boolean);
   hudBtns.forEach((b) => { b.disabled = true; b.textContent = "启动中…"; });
   let hudRestored = false;
   const hudRestore = () => {
     if (hudRestored) return;
     hudRestored = true;
+    S.starting = false;
     clearTimeout(hudTimeout);
     updateRunBtns(); // 文字+disabled 全部由状态归一化入口恢复
   };
   const hudTimeout = setTimeout(() => { // 45g 超时保险
-    if (!hudRestored) { hudRestored = true; updateRunBtns(); toast("启动请求超时（15 秒无响应），已恢复按钮。请检查面板服务后重试", "err"); logRun("✕ 启动超时：15 秒无响应，已强制恢复按钮"); }
+    if (!hudRestored) { hudRestore(); toast("启动请求超时（15 秒无响应），已恢复按钮。请检查面板服务后重试", "err"); logRun("✕ 启动超时：15 秒无响应，已强制恢复按钮"); }
   }, 15000);
+  const preview = flowSig(S.graph, S.subgraphs);
   let v;
   try {
     v = await api("/api/flows/" + encodeURIComponent(PKG) + "/validate", "POST", {
@@ -5719,8 +5684,13 @@ async function doRun(mock, startNodeId, subLabel) {
     return;
   }
   try {
-    await saveFlow(true);
-    const body = {};
+    if (hudRestored) return;
+    if (!(await saveFlow(true)) || hudRestored || preview !== flowSig(S.graph, S.subgraphs)) {
+      hudRestore();
+      toast("运行已取消，请确认当前修改已保存并重新校验", "err");
+      return;
+    }
+    const body = {expected_version:S.version};
     if (startNodeId) body.start_node_id = startNodeId;
     // 运行的是当前画布任务（pkg/task/run），无 task 时回退旧端点（默认任务）——2026-08-30 第 40 轮
     const d = await api("/api/flows/" + encodeURIComponent(PKG) + (S.task ? "/" + encodeURIComponent(S.task) : "") + (mock ? "/run-mock" : "/run"), "POST", body);
@@ -5918,6 +5888,7 @@ function startPoll() {
     }
     if (d && d.mode === "run_all" && d.pkg !== PKG) return;
     S.run = d;
+    window.updateDslHighlight?.();
     if (d.running && S.run && S.run._self === undefined) S.run._self = true; // 71 轮：编辑器自身运行标记
     if (d.running && !S.runStart) S.runStart = Date.now(); // 45d 轮：计时起点（接管/启动都覆盖）
     if (d.running && S.runStart && Date.now() - S.runStart > 60000
@@ -5953,6 +5924,7 @@ function startPoll() {
 }
 function stopPoll() { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } S._pollTimerSelf = false; }
 function updateRunBtns() {
+  if (S.starting) return;
   const running = S.run && S.run.running;
   $("btnRun").disabled = running;
   $("btnMock").disabled = running;
@@ -6114,7 +6086,7 @@ function importJSON(file) {
       S.name = d.name || S.name;
       S.dirty = true;
       enterCtx(null);
-      await saveFlow(true);
+      if (!await saveFlow(true)) return;
       toast("已导入并保存（v" + S.version + "）", "ok");
     } catch (e) { toast("导入失败：" + e.message, "err"); }
   };
@@ -6189,7 +6161,7 @@ $("btnExit").onclick = async () => {
   if (running) { try { await api("/api/flows/stop", "POST"); } catch (e) { /* 忽略 */ } }
   if (S.dirty) {
     if (!confirm("有未保存的修改，将自动保存后退出。确定退出？")) return;
-    try { await saveFlow(true); } catch (e) { /* 忽略 */ }
+    if (!await readyToLeave()) return;
   }
   // 防嵌套退出：主界面已改为新标签打开本编辑器，正常路径为顶层页面，直接跳转即可；
   // 若本页被嵌入 iframe：仅当顶层同源（即顶层就是主界面）才用 window.top 跳转，
@@ -6405,12 +6377,7 @@ window.addEventListener("mouseup", (e) => {
     // 拖到画布 → 在释放位置添加节点
     const x = (e.clientX - stageRect.left - S.view.x) / S.view.scale - 70;
     const y = (e.clientY - stageRect.top - S.view.y) / S.view.scale - 26;
-    const node = addNode(pd.type, Math.round(x / 20) * 20, Math.round(y / 20) * 20);
-    if (pd.action) {
-      node.config.action = pd.action;
-      if (pd.palLabel) node.name = pd.palLabel;   // 节点标题跟随组件名（如「滑动」），避免统一显示为「动作」
-      markDirty(); render(); renderProps();
-    }
+    const node = addNode(pd.type, Math.round(x / 20) * 20, Math.round(y / 20) * 20, pd);
     toast("已添加「" + node.name + "」，在右侧配置", "ok");
   } else if (!moved) {
     // 纯点击：保持模板属性预览
@@ -6511,7 +6478,8 @@ try { if (localStorage.getItem("autofw_anim_enabled") === "0") document.body.cla
 
 /* ---- 初始 ---- */
 (async () => {
-  await loadFlow();
+  await new Promise(resolve => document.addEventListener("DOMContentLoaded", resolve, {once:true}));
+  try { await loadFlow(); } catch (e) { toast("加载失败：" + e.message, "err"); return; }
 adoptRunning(); // 45d 轮：接管可能存在的服务端运行（不 await，避免阻塞首屏）
   loadTaskMeta();   // 任务名 + 任务切换/新增（后端未就绪时不阻塞）
   updateRunBtns();
@@ -6579,8 +6547,8 @@ adoptRunning(); // 45d 轮：接管可能存在的服务端运行（不 await，
     } catch (e) { /* 忽略 */ }
     return;
   }
-  // 默认给个示例骨架（仅当无工作流时）
-  if (!S.graph.nodes.length && !S.dirty) {
+  // 空任务不能因为打开画布产生可执行动作。示例仅在显式请求时生成。
+  if (QP.get("demo") === "1" && !S.graph.nodes.length && !S.dirty) {
     const cx = 200, cy = 120;
     const s = addNode("start", cx, cy);
     s.name = "开始";
@@ -6611,7 +6579,7 @@ adoptRunning(); // 45d 轮：接管可能存在的服务端运行（不 await，
     render();
     toast("已生成示例工作流（含条件分支 + for 循环嵌套），可直接试运行", "ok");
   }
-  logAuto("已加载 v" + S.version + " · 编辑自动保存（结构变化 2s / 定时 10s）");
+  logAuto("已加载 v" + S.version + " · 编辑自动保存（修改后 2 秒）");
   // 调试模式：?simmdrag=1 时自动模拟节点库拖拽事件流（用于自动化验证，不影响正常使用）
   const SIMDRAG = new URLSearchParams(location.search).get("simmdrag");
   if (SIMDRAG) {
@@ -6989,9 +6957,13 @@ adoptRunning(); // 45d 轮：接管可能存在的服务端运行（不 await，
 
   // —— 83 轮 P0-1：版本历史查看与回滚（数据源=服务端 versions 前 20 版快照） ——
   async function openVersionsDialog() {
-    var d;
-    try { d = await api(flowBase()); } catch (e) { toast("读取版本历史失败：" + e.message, "err"); return; }
-    var vers = (d && d.versions) || [];
+    const historyUrl = flowBase().replace("/api/flows/", "/api/history/");
+    let d;
+    try {
+      d = await api(historyUrl);
+      if (!d.ok) throw Error(d.error || "任务不可用");
+    } catch (e) { toast("读取版本历史失败：" + e.message, "err"); return; }
+    const vers = d.versions;
     if (!vers.length) { toast("暂无历史版本", ""); return; }
     var old = document.getElementById("verDialog");
     if (old) old.remove();
@@ -6999,42 +6971,38 @@ adoptRunning(); // 45d 轮：接管可能存在的服务端运行（不 await，
     box.id = "verDialog";
     box.style.cssText = "position:fixed;inset:0;z-index:500;background:rgba(44,47,42,0.45);display:flex;align-items:center;justify-content:center;";
     var rows = "";
-    var seenVer = {};   // 83 轮：服务端会把主版本动态追加到 versions 尾部，去重
-    for (var i = vers.length - 1; i >= 0; i--) {
-      var v = vers[i];
-      if (seenVer[v.version]) continue;
-      seenVer[v.version] = true;
-      rows += '<div style="display:flex;align-items:center;gap:10px;padding:7px 12px;border-bottom:1px dashed var(--ink-3, #ccc);">' +
-        '<span style="font-family:monospace;min-width:52px">v' + v.version + '</span>' +
-        '<span style="flex:1;color:var(--ink-2,#555);font-size:12.5px">' + (v.updated || "") +
-        ' · ' + (v.graph && v.graph.nodes ? v.graph.nodes.length : 0) + ' 节点</span>' +
-        '<button class="tbtn" data-ver="' + v.version + '" style="padding:2px 10px">恢复到画布</button></div>';
+    for (const v of vers.slice().reverse()) {
+      rows += `<div style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--gray-4)">
+        <b>v${esc(String(v.version))}</b><span style="flex:1">${esc(v.updated)} · ${v.count} 节点</span>
+        <button class="tbtn" data-ver="${v.index}">恢复到画布</button></div>`;
     }
     box.innerHTML = '<div style="background:var(--paper,#fff);border:2px solid var(--ink,#2C2F2A);border-radius:10px;box-shadow:3px 3px 0 rgba(44,47,42,0.18);width:520px;max-height:70vh;display:flex;flex-direction:column">' +
       '<div style="display:flex;align-items:center;padding:10px 14px;border-bottom:2px solid var(--ink,#2C2F2A)">' +
       '<b>🕘 版本历史（最近 ' + vers.length + ' 版）</b><span style="flex:1"></span>' +
       '<button class="tbtn" id="verClose" style="padding:2px 10px">×</button></div>' +
       '<div style="overflow:auto">' + rows + '</div>' +
-      '<div style="padding:8px 14px;color:var(--ink-3,#999);font-size:11.5px">恢复只改画布内容，确认无误后点「保存」才会写入服务器；当前画布未保存的改动会被覆盖。</div></div>';
+      '<div style="padding:8px 14px;color:var(--ink-3,#999);font-size:11.5px">历史快照可能不含内联图片，请核对模板。恢复后可撤销，保存会生成新版本。</div></div>';
     document.body.appendChild(box);
     box.querySelector("#verClose").onclick = function () { box.remove(); };
     box.addEventListener("click", function (e) { if (e.target === box) box.remove(); });
     box.querySelectorAll("button[data-ver]").forEach(function (btn) {
-      btn.onclick = function () {
-        var ver = parseInt(btn.getAttribute("data-ver"), 10);
-        var snap = vers.find(function (v) { return v.version === ver; });
-        if (!snap) return;
-        var cnt = snap.graph && snap.graph.nodes ? snap.graph.nodes.length : 0;
-        if (!window.confirm("将画布恢复到 v" + ver + "（" + cnt + " 节点）？\n当前画布未保存的改动将被覆盖（可先撤销本恢复）。")) return;
-        UndoSys.batch = true;
-        S.graph = JSON.parse(JSON.stringify(snap.graph));
-        S.subgraphs = JSON.parse(JSON.stringify(snap.subgraphs || {}));
-        S.sel = null; S.multiSel = null;
-        UndoSys.batch = false;
-        UndoSys.push("恢复到 v" + ver);
-        rolesDirty(); markDirty(); renderProps(); render();
-        box.remove();
-        toast("已恢复到 v" + ver + " 的画布内容——确认无误后点「保存」落盘", "ok");
+      btn.onclick = async function () {
+        const v = vers[Number(btn.dataset.ver)];
+        if (!confirm(`恢复 v${v.version} 的画布内容（${v.count} 节点）？将替换当前编辑内容，可撤销。`)) return;
+        try {
+          const snap = await api(historyUrl + (S.task ? "/" : "//") + v.index);
+          if (!snap.ok || snap.current !== S.version || snap.version !== v.version || d.current !== snap.current)
+            throw Error("版本已变化，请重新载入");
+          UndoSys.push("恢复前");
+          S.graph = snap.graph;
+          S.subgraphs = snap.subgraphs || {};
+          enterCtx(null);
+          UndoSys.push("恢复到 v" + v.version);
+          markDirty();
+          clearTimeout(saveTimer);
+          box.remove();
+          toast("已恢复到画布，请核对后点保存", "ok");
+        } catch (e) { toast("恢复失败：" + e.message, "err"); }
       };
     });
   }
@@ -7104,10 +7072,6 @@ adoptRunning(); // 45d 轮：接管可能存在的服务端运行（不 await，
         if (!S.dirty) { toast("无改动，无需保存", ""); return; }   // 83 轮：避免无意义写版本
         saveFlow(false);   // 83 轮 P0-2：Ctrl+S 改为真保存（同步走更多菜单「🔄同步到代码」）
       }
-      // 83 轮 P0-2：未保存改动时拦截页面关闭（自动保存 2s 防抖窗口内的改动不再静默丢失）
-      window.addEventListener("beforeunload", function (ev) {
-        if (S.dirty) { ev.preventDefault(); ev.returnValue = ""; }
-      });
     });
   }
 
@@ -7211,9 +7175,8 @@ adoptRunning(); // 45d 轮：接管可能存在的服务端运行（不 await，
       }
       return _doRun(mock, startNodeId, subLabel);
     };
-    // 运行高亮挂到 startPoll（G2）
-    var _startPoll = startPoll;
-    startPoll = function () { var t = setInterval(function () { flashDslLine(); }, 600); var r = _startPoll(); return r; };
+    // 复用既有运行轮询，停止后不再创建额外的永久定时器。
+    window.updateDslHighlight = flashDslLine;
   }
 
   // —— Monarch 语言定义（dsl） ——
@@ -7404,14 +7367,26 @@ adoptRunning(); // 45d 轮：接管可能存在的服务端运行（不 await，
     bindPaneButtons();
     registerShortcuts();
     hookRun();
-    if (typeof window.require === "function" && window.require.config) {
-      try {
-        window.require(["vs/editor/editor.main"], function () { window.monaco ? initMonaco() : initTextareaFallback(); });
-        setTimeout(function () { if (!window.__monacoReady) initTextareaFallback(); }, 6000);
-      } catch (e) { initTextareaFallback(); }
-    } else {
-      initTextareaFallback();
+    // 不让外部编辑器资源阻塞画布。离线时保留同一份可编辑代码。
+    const cdn = "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs";
+    const loader = document.createElement("script");
+    let chosen = false;
+    function chooseEditor() {
+      if (chosen) return;
+      chosen = true;
+      if (window.monaco) initMonaco();
+      else initTextareaFallback();
     }
+    loader.onerror = chooseEditor;
+    loader.onload = () => {
+      try {
+        window.require.config({paths:{vs:cdn}});
+        window.require(["vs/editor/editor.main"], chooseEditor, chooseEditor);
+      } catch { chooseEditor(); }
+    };
+    loader.src = cdn + "/loader.js";
+    document.head.append(loader);
+    setTimeout(chooseEditor, 5000);
     watchCanvasPopulate();                              // G6：捕获异步画布加载并回填代码框
     window.__autoFillCodeFromCanvas = autoFillCodeFromCanvas;
   }
@@ -7542,5 +7517,6 @@ adoptRunning(); // 45d 轮：接管可能存在的服务端运行（不 await，
 })();
 </script>
 
+<script src="studio.js"></script>
 </body>
 </html>

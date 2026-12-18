@@ -9,6 +9,7 @@ API：
 """
 import base64
 import hashlib
+from functools import wraps
 import io
 import json
 import os
@@ -20,7 +21,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # autofw 根
 sys.path.insert(0, BASE)  # 81 轮：操作录制（core/recorder.py，懒导入）
-PY = os.path.join(BASE, ".venv", "Scripts", "python.exe")
+from core.run_config import snapshot
+from core.storage import atomic_json, tail
+from core.device import ADB as ADB_EXE, ADDR as ADB_ADDR, MUMU_MANAGER, VM_INDEX
+
+PY = sys.executable
 STATE = os.path.join(BASE, "state")
 PORT = 8765
 # 首次解压/新克隆没有 state 目录时，日志落盘会直接 FileNotFoundError（面板起不来）——先建好
@@ -56,6 +61,8 @@ MAX_BODY = 48 * 1024 * 1024  # 48MB（47g：graph 含内联图时 8MB 不够保�
 
 proc = None          # 流水线子进程
 proc_lock = threading.Lock()
+proc_config = None
+proc_started = None
 steps_lock = threading.Lock()
 paused = False       # 失败暂停状态（人工可恢复）
 
@@ -68,13 +75,12 @@ def load_ledger():
     try:
         with open(LEDGER, "r", encoding="utf-8") as f:
             return json.load(f)
-    except OSError:
+    except FileNotFoundError:
         return []
 
 
 def save_ledger(records):
-    with open(LEDGER, "w", encoding="utf-8") as f:
-        json.dump(records, f, ensure_ascii=False, indent=2)
+    atomic_json(LEDGER, records)
 
 
 def submit_step(payload):
@@ -107,9 +113,6 @@ def submit_step(payload):
     # 3. 重复提交（内容 hash，10 分钟内同图拒绝）
     hex_hash = hashlib.sha256(raw).hexdigest()[:16]
     now = time.time()
-    for r in load_ledger():
-        if r.get("hash") == hex_hash and now - r.get("ts", 0) < 600:
-            return {"ok": False, "error": "重复提交：该截图 10 分钟内已提交过（台账 #%s）" % r.get("id")}
     # 4. 坐标校验（需图片尺寸）
     from PIL import Image
     import io as _io
@@ -138,12 +141,15 @@ def submit_step(payload):
     # 5. 保存截图与台账
     with steps_lock:
         ensure_steps_dir()
+        records = load_ledger()
+        for r in records:
+            if r.get("hash") == hex_hash and now - r.get("ts", 0) < 600:
+                return {"ok": False, "error": "重复提交：该截图 10 分钟内已提交过（台账 #%s）" % r.get("id")}
         from datetime import datetime as _dt
         rec_id = "step_%s" % _dt.now().strftime("%Y%m%d_%H%M%S_%f")
         img_path = os.path.join(STEPS_DIR, rec_id + "." + ext)
         with open(img_path, "wb") as f:
             f.write(raw)
-        records = load_ledger()
         record = {
             "id": rec_id,
             "name": name,
@@ -157,7 +163,11 @@ def submit_step(payload):
             "paused": verdict == "fail",
         }
         records.append(record)
-        save_ledger(records)
+        try:
+            save_ledger(records)
+        except OSError as exc:
+            os.remove(img_path)
+            return {"ok": False, "error": "步骤台账写入失败：" + str(exc)}
         if verdict == "fail":
             paused = True
     return {"ok": True, "id": rec_id, "paused": paused,
@@ -172,17 +182,7 @@ def resume():
 
 
 # ============ OCR 识别（RapidOCR，懒加载引擎） ============
-OCR_ENGINE = None
 OCR_AUDIT = os.path.join(STATE, "ocr_audit.log")
-
-
-def _ocr_engine():
-    """懒加载 OCR 引擎（首次调用才初始化，避免拖慢 server 启动）。"""
-    global OCR_ENGINE
-    if OCR_ENGINE is None:
-        from rapidocr_onnxruntime import RapidOCR
-        OCR_ENGINE = RapidOCR()
-    return OCR_ENGINE
 
 
 def ocr_recognize(payload):
@@ -219,8 +219,7 @@ def ocr_recognize(payload):
         return {"ok": False, "error": "图片无法解析（数据损坏）"}
     t0 = _time.time()
     try:
-        engine = _ocr_engine()
-        result, _ = engine(img)
+        result, timing = recognize_text(img)
     except Exception as e:
         _audit_ocr("ERROR", "engine_fail: %r" % e, 0, 0)
         return {"ok": False, "error": "OCR 服务不可用：%s" % str(e)[:120]}
@@ -233,7 +232,7 @@ def ocr_recognize(payload):
                           "box": pts})
     _audit_ocr("OK", "texts=%d" % len(texts), elapsed, len(raw))
     return {"ok": True, "texts": texts, "elapsed_ms": round(elapsed, 1),
-            "engine": "rapidocr-onnxruntime", "count": len(texts)}
+            "engine": "rapidocr-onnxruntime", "count": len(texts), **timing}
 
 
 def _audit_ocr(status, detail, elapsed_ms, bytes_len):
@@ -250,12 +249,11 @@ import sys as _sys
 if BASE not in _sys.path:
     _sys.path.insert(0, BASE)
 import core.failures as failures_core
-failures_lock = threading.Lock()
 
 # ============ 图形化工作流（flows） ============
 import core.flow_engine as flow_engine
 from core.task_contract import classify_summary
-from flow_executor import FlowDeviceExecutor
+from core.flow_executor import FlowDeviceExecutor, recognize_text
 flow_lock = threading.Lock()
 _flow_runner = None
 _flow_runner_lock = threading.Lock()
@@ -515,14 +513,19 @@ def task_save(pkg, task_id, payload):
         try:
             with open(path, "r", encoding="utf-8") as f:
                 old = json.load(f)
-        except (OSError, ValueError):
-            old = None
+        except (OSError, ValueError) as exc:
+            return {"ok": False, "error": "读取原任务失败，未覆盖文件：" + str(exc)}
+        if not isinstance(old, dict):
+            return {"ok": False, "error": "原任务内容异常，未覆盖文件"}
+        if (("expected_version" in payload and payload["expected_version"] != old.get("version", 0))
+                or ("expected_name" in payload and payload["expected_name"] != old.get("name"))):
+            return {"ok": False, "conflict": True, "error": "任务已被修改，请先导出副本，再重新载入"}
         try:  # 兼容历史字符串版本号（如 "task15-v1-arena-auto"），否则 +1 会 TypeError
             cur = int(old.get("version") or 0) if old else 0
         except (TypeError, ValueError):
             cur = 1
         version = cur + 1 if old else 1
-        rec = {"pkg": pkg, "name": name, "version": version,
+        rec = {**old, "pkg": pkg, "name": name, "version": version,
                "updated": time.strftime("%Y-%m-%d %H:%M:%S"),
                "graph": graph, "subgraphs": subgraphs, "versions": []}
         if old:
@@ -533,11 +536,8 @@ def task_save(pkg, task_id, payload):
             _strip_inline(snap)  # 51 轮：快照剥离内联大图，防历史版本滚到数百 MB
             hist.append(snap)
             rec["versions"] = hist[-MAX_TASK_VERSION_KEEP:]
-        tmp = path + ".tmp"
         try:
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(rec, f, ensure_ascii=False, indent=2)
-            _safe_replace(tmp, path)
+            atomic_json(path, rec)
         except OSError as e:
             return {"ok": False, "error": "保存失败（磁盘/权限）: %s" % e}
     return {"ok": True, "version": version, "task_id": task_id, "msg": "已保存 v%d" % version}
@@ -702,6 +702,25 @@ def _resolve_default_flow(pkg):
 
 # ---------- run-all 批量执行（只执行勾选任务，按新顺序串行） ----------
 
+# 面板内所有运行入口共享启动临界区。发布会话后立即释放，不在运行期间持锁。
+_start_lock = threading.Lock()
+
+
+def exclusive_start(start):
+    @wraps(start)
+    def guarded(*args, **kwargs):
+        with _start_lock:
+            busy = _rec_anything_running()
+            if busy:
+                return {"ok": False, "error": busy}
+            with _rec_lock:
+                if _rec_session is not None and _rec_session.status()["recording"]:
+                    return {"ok": False, "error": "请先结束录制"}
+            return start(*args, **kwargs)
+    return guarded
+
+
+@exclusive_start
 def run_all_start(pkg, from_task=None):
     """启动批量执行：读 meta → 按 order 取 enabled 任务 → 串行执行（每任务独立 Runner/Executor）。
     70 轮：from_task 不为 None 时从该任务（含自身）起跑启用任务（order >= from_task.order），
@@ -716,10 +735,7 @@ def run_all_start(pkg, from_task=None):
         frm = next((t for t in tasks if str(t.get("id")) == str(from_task)), None)
         if frm is None:
             return {"ok": False, "error": "起始任务不存在或未启用：%s" % from_task}
-        frm_order = frm.get("order", 0)
-        tasks = [t for t in tasks
-                 if (t.get("order", 0) > frm_order)
-                 or (t.get("order", 0) == frm_order and str(t.get("id")) == str(from_task))]
+        tasks = tasks[tasks.index(frm):]
     if not tasks:
         return {"ok": False, "error": "没有可执行的任务（起始任务之后无已启用任务）"}
     with _run_all_lock:
@@ -790,11 +806,20 @@ def _run_all_stamina_gate(pkg, task, session):
 def _run_all_worker(pkg, tasks, session):
     """run-all 工作线程：串行执行每个勾选任务；stop 标志置位后当前任务结束即跳出。"""
     try:
+        blocked = ""
         for i, t in enumerate(tasks):
+            if session.get("stop"):
+                break
+            session["phase"] = "task"
             session["task_index"] = i
             session["task_id"] = t["id"]
             session["task_name"] = t["name"]
             session["last_log"] = "正在执行任务「%s」（%d/%d）" % (t["name"], i + 1, len(tasks))
+            if blocked and not t.get("always_run"):
+                session["done"].append({"id": t["id"], "name": t["name"], "ok": False,
+                                        "status": "blocked", "note": blocked})
+                failures_core.add_failure(pkg, [t["id"]], "已跳过：" + blocked, pipeline="flow")
+                continue
             _run_all_stamina_gate(pkg, t, session)
             if session.get("stop"):
                 break
@@ -803,18 +828,16 @@ def _run_all_worker(pkg, tasks, session):
                 session["done"].append({"id": t["id"], "name": t["name"],
                                         "ok": False, "status": "missing"})
                 session["last_log"] = "任务「%s」flow 文件缺失，跳过" % t["name"]
-                if session.get("stop"):
-                    break
+                failures_core.add_failure(pkg, [t["id"]], session["last_log"], pipeline="flow")
                 continue
             errors = [x for x in flow_engine.validate_flow(flow) if x.get("level") == "error"]
             if errors:
                 session["done"].append({"id": t["id"], "name": t["name"], "ok": False,
                                         "status": "invalid", "note": errors[0]["msg"]})
                 session["last_log"] = "任务「%s」校验未通过，跳过（%s）" % (t["name"], errors[0]["msg"])
-                if session.get("stop"):
-                    break
+                failures_core.add_failure(pkg, [t["id"]], session["last_log"], pipeline="flow")
                 continue
-            executor = FlowDeviceExecutor()
+            executor = FlowDeviceExecutor(package=pkg)
             runner = flow_engine.FlowRunner(executor, flow)
             runner.task_id = t["id"]
             runner.task_name = t["name"]
@@ -825,6 +848,12 @@ def _run_all_worker(pkg, tasks, session):
                 session["runner"] = None
             status = summary.get("status", "error")
             contract_status, contract_reason = classify_summary(summary)
+            if contract_status == "blocked":
+                blocked = contract_reason or "应用已被阻断"
+            if contract_status in ("blocked", "failed"):
+                failures_core.add_failure(pkg, [t["id"]], contract_reason, pipeline="flow")
+            elif contract_status in ("ok", "skipped"):
+                failures_core.auto_resolve(pkg, t["id"])
             rec = dict(summary)
             rec["engine_status"] = status
             rec["contract_status"] = contract_status
@@ -862,9 +891,21 @@ def _run_all_worker(pkg, tasks, session):
 
 # ---------- 模拟器启停（MuMuManager 官方 CLI，语义参照 core/device.py emulator_restart） ----------
 
+_status_lock = threading.Lock()
+_cached_status = None
+_status_until = 0.0
+
+
 def mumu_status_payload():
-    """overview/status 用：get_mumu_status + installed/running/adb 布尔别名。"""
-    st = get_mumu_status()
+    """合并短时间内多个控制台的并发探测。启停动作仍直接探测设备。"""
+    global _cached_status, _status_until
+    with _status_lock:
+        if _cached_status is None or time.monotonic() >= _status_until:
+            _cached_status = get_mumu_status()
+            _status_until = time.monotonic() + 0.8
+        st = dict(_cached_status)
+    st["addr"] = ADB_ADDR
+    st["vm_index"] = VM_INDEX
     st["installed"] = bool(st.get("detected") or os.path.exists(MUMU_MANAGER))
     st["running"] = bool(st.get("running") or st.get("android_started") or st.get("adb_ok"))
     st["adb"] = bool(st.get("adb_ok"))
@@ -890,7 +931,7 @@ def mumu_start():
     if not os.path.exists(MUMU_MANAGER):
         return {"ok": False, "state": "stopped", "error": "未检测到 MuMuManager，请确认安装路径"}
     # 发起 launch（失败仅记录，不立即返回；最终以轮询状态为准）
-    rc, out, err = _mumu_run(["control", "-v", "0", "launch"], timeout=10)
+    rc, out, err = _mumu_run(["control", "-v", str(VM_INDEX), "launch"], timeout=10)
     if rc != 0:
         audit("MUMU_LAUNCH", "launch rc=%s out=%r err=%r" % (rc, out[:120], err[:120]))
     # 轮询真实状态：模拟器起来即成功（容忍 launch 命令偶发无输出）
@@ -919,7 +960,7 @@ def mumu_stop():
     if not os.path.exists(MUMU_MANAGER):
         return {"ok": False, "state": "running", "error": "未检测到 MuMuManager，请确认安装路径"}
     try:
-        rc, out, err = _mumu_run(["control", "-v", "0", "shutdown"], timeout=10)
+        rc, out, err = _mumu_run(["control", "-v", str(VM_INDEX), "shutdown"], timeout=10)
         if rc != 0:
             audit("MUMU_SHUTDOWN", "shutdown rc=%s out=%r err=%r" % (rc, out[:120], err[:120]))
     except Exception as e:
@@ -992,7 +1033,7 @@ def mumu_adb_connect():
                 "detail": "ADB 已连接 %s（已复位 adb server）" % ADB_ADDR, "state": "running"}
     # 最后一级：MuMuManager 探测当前实例实际 adb_port（模拟器重启后端口可能漂移）
     try:
-        rc, out, err = _mumu_run(["info", "-v", "0"], timeout=5)
+        rc, out, err = _mumu_run(["info", "-v", str(VM_INDEX)], timeout=5)
         if rc == 0:
             for line in (out or "").splitlines():
                 line = line.strip()
@@ -1008,7 +1049,7 @@ def mumu_adb_connect():
                 if not port:
                     break
                 cand = "%s:%s" % (info.get("adb_host_ip") or "127.0.0.1", port)
-                if cand != ADB_ADDR and _try_connect(cand):
+                if not os.environ.get("ADB_ADDR") and cand != ADB_ADDR and _try_connect(cand):
                     return {"ok": True, "adb_ok": True,
                             "detail": "ADB 已连接 %s（MuMuManager 探测端口）" % cand,
                             "state": "running"}
@@ -1300,9 +1341,12 @@ def flows_payload():
 
 
 def flow_get(pkg):
-    flow, _ = _resolve_default_flow(pkg)
+    flow, task_id = _resolve_default_flow(pkg)
     if flow is None:
         return {"ok": False, "error": "工作流不存在：%s" % pkg}
+    if task_id:
+        flow["resolved_task"] = task_id
+    flow.pop("versions", None)
     return flow
 
 
@@ -1334,11 +1378,12 @@ def flow_validate(pkg, payload):
     return {"ok": not errors, "issues": issues, "count": len(issues)}
 
 
-def flow_run(pkg, mock=False, start_node_id=None, task_id=None):
+@exclusive_start
+def flow_run(pkg, mock=False, start_node_id=None, task_id=None, expected_version=None):
     """启动工作流执行（线程）。mock=True 不碰设备（用 MockExecutor）。
     start_node_id 不为 None 时从该节点开始执行（调试用：从选中节点运行）。
     task_id 不为 None 时运行指定子任务（编辑器当前画布任务），否则回退默认任务。"""
-    global _flow_runner
+    global _flow_runner, _run_all
     if task_id:
         flow = task_load(pkg, task_id)
         if flow is None:
@@ -1347,6 +1392,8 @@ def flow_run(pkg, mock=False, start_node_id=None, task_id=None):
         flow, _ = _resolve_default_flow(pkg)
     if flow is None:
         return {"ok": False, "error": "工作流不存在：%s" % pkg}
+    if expected_version is not None and flow.get("version", 0) != expected_version:
+        return {"ok": False, "error": "任务已被修改，未启动，请重新载入"}
     issues = flow_engine.validate_flow(flow)
     errors = [i for i in issues if i.get("level") == "error"]
     if errors:
@@ -1360,10 +1407,12 @@ def flow_run(pkg, mock=False, start_node_id=None, task_id=None):
             if mock:
                 executor = flow_engine.MockExecutor()
             else:
-                executor = FlowDeviceExecutor()
+                executor = FlowDeviceExecutor(package=pkg)
             runner = flow_engine.FlowRunner(executor, flow)
             runner.task_id = task_id or None
             runner.task_name = task_id or None
+            runner._done = False
+            _run_all = None
             _flow_runner = runner
 
     def _worker():
@@ -1392,7 +1441,6 @@ def flow_run(pkg, mock=False, start_node_id=None, task_id=None):
                                            "steps": runner.steps, "nodes": runner.node_recs,
                                            "events": runner.events})
 
-    runner._done = False
     threading.Thread(target=_worker, daemon=True).start()
     return {"ok": True, "msg": "已启动执行（%s）%s" % ("试运行 mock" if mock else "真实设备",
                                                   ("｜从节点 %s 开始" % start_node_id) if start_node_id else "")}
@@ -1508,7 +1556,9 @@ def flow_run_status():
                 "task_id": s.get("task_id"), "task_name": s.get("task_name"),
                 "total": s.get("total", 0), "done": s.get("done", []),
                 "last_log": s.get("last_log", ""), "error": s.get("error"),
-                "paused": bool(runner and getattr(runner, "paused", False)),
+                "phase": s.get("phase") if s.get("running") else "done",
+                "paused": bool(s.get("phase") == "stamina_wait" or
+                               (runner and getattr(runner, "paused", False))),
                 "nodes": r_nodes, "events": r_events,
                 # 88 轮：会话开始时间戳（前端计算已运行时长）；旧会话无此键则退回 runner.started
                 "started_at": s.get("started_at")
@@ -1539,6 +1589,30 @@ def flow_prints():
         except Exception:
             lines = []
     return {"ok": True, "lines": lines, "count": len(lines)}
+
+
+def flow_history(pkg, task_id=None, index=None):
+    """列表只传摘要，恢复时按索引取一版，兼容字符串版本号。"""
+    flow = task_load(pkg, task_id) if task_id else flow_engine.load_flow(pkg)
+    if not flow:
+        return {"ok": False, "error": "任务不存在"}
+    history = flow.get("versions") or []
+    result = {"ok": True, "current": flow.get("version", 0)}
+    versions = []
+    for i, snap in enumerate(history):
+        if not isinstance(snap, dict) or not isinstance(snap.get("graph"), dict):
+            continue
+        nodes = snap["graph"].get("nodes")
+        if not isinstance(nodes, list):
+            continue
+        if index == str(i):
+            return dict(result, version=snap.get("version"), graph=snap["graph"],
+                        subgraphs=snap.get("subgraphs") or {})
+        versions.append({"index": i, "version": snap.get("version"), "count": len(nodes),
+                         "updated": snap.get("updated") or ""})
+    if index is not None:
+        return {"ok": False, "error": "历史版本已变化"}
+    return dict(result, versions=versions)
 
 
 def flow_get_task(pkg, task_id):
@@ -1728,8 +1802,7 @@ def load_pipeline_cfg():
 
 def save_pipeline_cfg(data):
     data["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
-    with open(PIPELINE_CFG, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
+    atomic_json(PIPELINE_CFG, data)
 
 
 def audit(op, detail):
@@ -1784,82 +1857,6 @@ def auto_match_image(pkg, step):
     return None
 
 
-ADB_ADDR = os.environ.get("ADB_ADDR") or "127.0.0.1:16384"
-
-def _locate_mumu_tool(name):
-    """定位 MuMu 12 的 adb.exe / MuMuManager.exe（开源发行用：原写死路径仅适用单机）。
-    优先级：AUTOFW_MUMU_HOME 环境变量 → 注册表卸载信息 → 常见安装位置 → 旧默认值。"""
-    cand = []
-    home = os.environ.get("AUTOFW_MUMU_HOME", "")
-    if home:
-        cand += [os.path.join(home, "nx_main", name), os.path.join(home, name)]
-    try:  # 注册表卸载信息反查安装目录
-        import winreg
-        for root in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
-            for view in (winreg.KEY_WOW64_32KEY, winreg.KEY_WOW64_64KEY):
-                try:
-                    k = winreg.OpenKey(root, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
-                                       0, winreg.KEY_READ | view)
-                except OSError:
-                    continue
-                with k:
-                    i = 0
-                    while True:
-                        try:
-                            sub = winreg.EnumKey(k, i)
-                            i += 1
-                        except OSError:
-                            break
-                        try:
-                            with winreg.OpenKey(k, sub) as sk:
-                                dn = (winreg.QueryValueEx(sk, "DisplayName")[0] or "")
-                                if "mumu" not in dn.lower():
-                                    continue
-                                loc = ""
-                                try:
-                                    loc = winreg.QueryValueEx(sk, "InstallLocation")[0] or ""
-                                except OSError:
-                                    pass
-                                if not loc:
-                                    try:
-                                        icon = winreg.QueryValueEx(sk, "DisplayIcon")[0] or ""
-                                        loc = icon.split(",")[0]
-                                    except OSError:
-                                        pass
-                                if loc:
-                                    d = os.path.dirname(os.path.normpath(loc))
-                                    cand += [os.path.join(d, "nx_main", name),
-                                             os.path.join(d, name)]
-                        except OSError:
-                            continue
-    except Exception:
-        pass
-    for base in (r"C:\Program Files\Netease", r"C:\Program Files (x86)\Netease",
-                 r"D:\Program Files\Netease", "C:\\", "D:\\", "E:\\"):
-        try:  # 目录名含 mumu 的常见安装位置
-            if os.path.isdir(base):
-                for entry in os.scandir(base):
-                    n = entry.name.lower()
-                    if entry.is_dir() and n.startswith("mumu"):
-                        cand += [os.path.join(entry.path, "nx_main", name),
-                                 os.path.join(entry.path, name)]
-        except OSError:
-            pass
-    cand.append(os.path.join("D:", "MuMuPlayer", "nx_main", name))  # 旧版默认值兜底
-    for p in cand:
-        if p and os.path.isfile(p):
-            return p
-    return cand[-1]
-
-
-ADB_ADDR = os.environ.get("ADB_ADDR") or "127.0.0.1:16384"
-
-MUMU_MANAGER = _locate_mumu_tool("MuMuManager.exe")  # 导入时一次性解析（原写死单机路径，发布可移植版）
-ADB_EXE = _locate_mumu_tool("adb.exe")
-
-
-
-
 def get_mumu_status():
     """MuMu 模拟器状态：连接/运行/Android 启动（主实例，只读探测）。
     探测源优先级：MuMuManager info → adb get-state/boot_completed → 进程存在性。
@@ -1870,7 +1867,7 @@ def get_mumu_status():
     mm_ok = False
     # 1) MuMuManager 进程/实例状态（成功优先；失败/未命中记 audit）
     try:
-        rc, out, err = _mumu_run(["info", "-v", "0"], timeout=5)
+        rc, out, err = _mumu_run(["info", "-v", str(VM_INDEX)], timeout=5)
         if rc == 0 and "is_android_started" in out:
             status["detected"] = True
             status["running"] = "\"is_process_started\": true" in out
@@ -2118,15 +2115,6 @@ def delete_step(pkg, idx):
     return {"ok": True, "msg": "已删除步骤「%s」" % removed.get("name")}
 
 
-def tail(path, n=12):
-    try:
-        with open(path, "r", encoding="utf-8", errors="replace") as f:
-            lines = f.readlines()
-        return [l.rstrip() for l in lines[-n:]]
-    except OSError:
-        return []
-
-
 def read_json(path):
     try:
         # utf-8-sig：兼容 PowerShell 写出的 BOM（否则 json.load 抛 JSONDecodeError）
@@ -2158,7 +2146,7 @@ def status_payload():
     # 里启用任务数之和（与 FlowPipeline 实际执行清单同源）；异常不阻塞状态返回。
     sub_total = None
     try:
-        pj = read_json(os.path.join(BASE, "pipeline.json"))
+        pj = read_json(proc_config or os.path.join(BASE, "pipeline.json"))
         n = 0
         for e in (pj.get("pipeline") or []):
             if not e.get("enabled", True):
@@ -2172,7 +2160,10 @@ def status_payload():
     return {
         "running": running,
         "paused": sub_paused,
+        "resume_flow": not running and os.path.isfile(os.path.join(STATE, "flow_resume.json")),
         "exit_code": exit_code,
+        "started_at": proc_started if running else None,
+        "run_id": proc_config.parent.name if proc_config else None,
         "stderr_tail": stderr_tail,
         "pipeline_index": ck.get("pipeline_index", 0),
         "app": ck.get("app"),
@@ -2186,92 +2177,29 @@ def status_payload():
     }
 
 
-def _sync_pipeline_json_from_cfg():
-    """启动流水线前：用控制台 pipeline_cfg.json 的 apps 对齐 pipeline.json 执行名单。
-
-    历史问题：控制台 App 列表读 state/pipeline_cfg.json，而 start_pipeline 启动的
-    FlowPipeline 只读项目根 pipeline.json 的 pipeline[]，两套名单不同步会导致
-    「界面启用 2 个 App，流水线只跑 1 个」。
-    - cfg.apps 为空时不动 pipeline.json（防误清空）。
-    - 保留 pipeline.json 的 mode/recovery/checkpoint；条目顺序 = cfg.apps 顺序。
-    - tasks 字段：已有同 pkg 条目则保留原 tasks（adapter 遗留），新条目 tasks=[]。
-    """
-    pj_path = os.path.join(BASE, "pipeline.json")
-    cfg_path = os.path.join(STATE, "pipeline_cfg.json")
-    try:
-        with open(pj_path, "r", encoding="utf-8") as f:
-            pj = json.load(f)
-    except (OSError, ValueError):
-        return None
-    if not isinstance(pj, dict):
-        return None
-    try:
-        with open(cfg_path, "r", encoding="utf-8") as f:
-            cfg = json.load(f)
-        apps = cfg.get("apps") if isinstance(cfg, dict) else None
-    except (OSError, ValueError):
-        apps = None
-    if not apps or not isinstance(apps, list):
-        return pj  # 无控制台名单则保持原 pipeline.json
-    old_by_pkg = {}
-    for e in (pj.get("pipeline") or []):
-        if isinstance(e, dict) and e.get("app"):
-            old_by_pkg[e["app"]] = e
-    new_pipe = []
-    for a in apps:
-        if not isinstance(a, dict):
-            continue
-        pkg = (a.get("pkg") or "").strip()
-        if not pkg:
-            continue
-        prev = old_by_pkg.get(pkg) or {}
-        new_pipe.append({
-            "app": pkg,
-            "tasks": prev.get("tasks") or [],
-            "enabled": bool(a.get("enabled", True)),
-        })
-    if not new_pipe:
-        return pj
-    pj["pipeline"] = new_pipe
-    try:
-        tmp = pj_path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(pj, f, ensure_ascii=False, indent=2)
-        os.replace(tmp, pj_path)
-        audit("PIPELINE_SYNC", "pipeline.json ← pipeline_cfg apps: " +
-              ",".join("%s:%s" % (x["app"], "on" if x["enabled"] else "off") for x in new_pipe))
-    except OSError:
-        pass
-    return pj
-
-
-def start_pipeline():
-    global proc
-    _clear_pause_flag()   # 72a 轮：启动前清残留 flag（上次暂停后未恢复的防死锁）
+@exclusive_start
+def start_pipeline(resume_flow=False):
+    global proc, proc_config, proc_started
     with proc_lock:
         if proc is not None and proc.poll() is None:
             return {"ok": False, "msg": "流水线已在运行中"}
-        cfg = os.path.join(BASE, "pipeline.json")
-        # 2026-09-19 授权：启动前用控制台 pipeline_cfg.json 对齐 pipeline.json 执行名单
         try:
-            _sync_pipeline_json_from_cfg()
-        except Exception:  # noqa: BLE001
-            pass  # 同步失败不阻断启动，仍用现有 pipeline.json
-        # 读取 pipeline.json 的 mode 字段，传给后端 --mode（flow=图形化工作流 B2 / adapter=旧路由）
-        mode = "adapter"
-        try:
-            with open(cfg, "r", encoding="utf-8") as f:
-                mode = json.load(f).get("mode", "adapter") or "adapter"
-        except (OSError, ValueError):
-            pass
-        # B2 调试可观测性：子进程 stderr 落盘（不再被 DEVNULL 吞掉），
-        # 启动后若秒退，可直接 tail state/pipeline_stderr.log 看真实报错。
-        _err_path = os.path.join(STATE, "pipeline_stderr.log")
-        _err_fh = open(_err_path, "wb")
-        proc = subprocess.Popen([PY, "main.py", "--config", cfg, "--mode", mode],
-                                cwd=BASE, stdout=subprocess.DEVNULL,
-                                stderr=_err_fh)
-        return {"ok": True, "msg": "已启动（PID %d，模式=%s）" % (proc.pid, mode)}
+            with pipeline_lock:
+                cfg, mode = snapshot(BASE, STATE)
+            cmd = [PY, "main.py", "--config", str(cfg), "--mode", mode]
+            if resume_flow:
+                if mode != "flow":
+                    return {"ok": False, "error": "只有图形模式支持此续跑入口"}
+                cmd.append("--resume-flow")
+            _clear_pause_flag()
+            with open(os.path.join(STATE, "pipeline_stderr.log"), "wb") as errors:
+                proc = subprocess.Popen(cmd, cwd=BASE, stdout=subprocess.DEVNULL, stderr=errors)
+            proc_config = cfg
+            proc_started = time.time()
+        except (OSError, ValueError) as exc:
+            return {"ok": False, "error": "创建运行快照或启动失败：" + str(exc)}
+        audit("START", "%s mode=%s pid=%s" % (cfg.parent.name, mode, proc.pid))
+        return {"ok": True, "run_id": cfg.parent.name, "msg": "已启动（模式=%s）" % mode}
 
 
 def stop_pipeline():
@@ -2296,25 +2224,20 @@ _rec_lock = threading.Lock()
 def _rec_anything_running():
     """三路运行态互斥检查（子进程流水线 / run-all 批量 / 单任务 Runner）。"""
     if proc is not None and proc.poll() is None:
-        return "流水线正在运行，请先停止再录制"
+        return "流水线正在运行，请先停止当前运行"
     with _run_all_lock:
         if _run_all is not None and _run_all.get("running"):
-            return "批量执行正在运行，请先停止再录制"
+            return "批量执行正在运行，请先停止当前运行"
     with _flow_runner_lock:
         if _flow_runner is not None and not getattr(_flow_runner, "_done", True):
-            return "工作流正在运行，请先停止再录制"
+            return "工作流正在运行，请先停止当前运行"
     return None
 
 
+@exclusive_start
 def record_start():
     """开始录制：守卫（运行态互斥 + adb 连通 + 窗口最小化提示）→ 起监听会话。"""
     global _rec_session
-    busy = _rec_anything_running()
-    if busy:
-        return {"ok": False, "error": busy}
-    with _rec_lock:
-        if _rec_session is not None and _rec_session.status()["recording"]:
-            return {"ok": False, "error": "已有录制进行中"}
     # adb 连通性（轻探测）
     try:
         r = subprocess.run([ADB_EXE, "-s", ADB_ADDR, "get-state"],
@@ -2326,7 +2249,7 @@ def record_start():
     # 模拟器窗口最小化提示（不阻断——宿主渲染暂停时画面白屏，用户可能愿意先盲录）
     warn = []
     try:
-        rc, out, _err = _mumu_run(["info", "-v", "0"], timeout=5)
+        rc, out, _err = _mumu_run(["info", "-v", str(VM_INDEX)], timeout=5)
         if rc == 0 and out:
             hwnd = int(json.loads(out).get("main_wnd", "0") or "0", 16)
             if hwnd:
@@ -2477,6 +2400,10 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, json.dumps(failures_payload(), ensure_ascii=False))
         elif self.path == "/api/flows":
             self._send(200, json.dumps(flows_payload(), ensure_ascii=False))
+        elif self.path.startswith("/api/history/"):
+            parts = self.path[len("/api/history/"):].split("/")
+            result = flow_history(*parts) if len(parts) in (1, 2, 3) else {"ok": False}
+            self._send(200, json.dumps(result, ensure_ascii=False))
         elif self.path.startswith("/api/flows/") and self.path.endswith("/logs"):
             pkg = self.path[len("/api/flows/"):-len("/logs")]
             self._send(200, json.dumps(flow_logs(pkg), ensure_ascii=False))
@@ -2504,8 +2431,8 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self._send(200, json.dumps(flow_get(rest), ensure_ascii=False))
         elif self.path == "/api/steps":
-            payload = {"records": load_ledger(), "paused": paused,
-                       "count": len(load_ledger())}
+            records = load_ledger()
+            payload = {"records": records, "paused": paused, "count": len(records)}
             self._send(200, json.dumps(payload, ensure_ascii=False))
         elif self.path.startswith("/api/steps/") and self.path.endswith("/image"):
             rec_id = self.path.split("/")[3]
@@ -2581,6 +2508,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path == "/api/start":
             self._send(200, json.dumps(start_pipeline(), ensure_ascii=False))
+        elif self.path == "/api/resume-flow":
+            self._send(200, json.dumps(start_pipeline(resume_flow=True), ensure_ascii=False))
         elif self.path == "/api/stop":
             self._send(200, json.dumps(stop_pipeline(), ensure_ascii=False))
         elif self.path == "/api/steps/submit":
@@ -2607,31 +2536,11 @@ class Handler(BaseHTTPRequestHandler):
                               payload.get("detail", ""))
             self._send(200, json.dumps({"ok": True, "id": fid}, ensure_ascii=False))
         elif self.path == "/api/failures/clear":
-            # 清理信息：归档备份后清空【全部】记录（含已处理/已忽略历史），
-            # 界面不再显示旧信息；审计数据先写入 state/failures_archive.json 不丢
-            cleared = 0
-            with failures_lock:
-                items = load_failures()
-                cleared = len(items)
-                if cleared:
-                    try:
-                        pass  # 使用 failures_core.FAILURES_FILE（core.failures 已在顶部 import）
-                        arch = failures_core.FAILURES_FILE.replace("failures.json", "failures_archive.json")
-                        prev = []
-                        if os.path.isfile(arch):
-                            with open(arch, "r", encoding="utf-8") as af:
-                                prev = json.load(af)
-                        stamp = time.strftime("%Y-%m-%d %H:%M:%S")
-                        for rec in items:
-                            rec.setdefault("history", []).append(
-                                {"ts": stamp, "action": "cleared", "note": "一键清理信息（归档保存）"})
-                        prev.extend(items)
-                        with open(arch, "w", encoding="utf-8") as af:
-                            json.dump(prev, af, ensure_ascii=False, indent=1)
-                    except Exception:
-                        pass  # 归档失败不阻塞清理
-                    save_failures([])
-            self._send(200, json.dumps({"ok": True, "cleared": cleared}, ensure_ascii=False))
+            try:
+                result = {"ok": True, "cleared": failures_core.archive()}
+            except (OSError, ValueError) as exc:
+                result = {"ok": False, "error": "归档或清空失败，请检查台账文件：" + str(exc)}
+            self._send(200, json.dumps(result, ensure_ascii=False))
         elif self.path.startswith("/api/failures/") and self.path.endswith("/mark"):
             fid = self.path[len("/api/failures/"):-len("/mark")]
             payload, err = self._read_json_body()
@@ -2723,7 +2632,7 @@ class Handler(BaseHTTPRequestHandler):
             if err:
                 payload = {}
             sid = (payload or {}).get("start_node_id")
-            self._send(200, json.dumps(flow_run(pkg, start_node_id=sid, task_id=locals().get("task_id")), ensure_ascii=False))
+            self._send(200, json.dumps(flow_run(pkg, start_node_id=sid, task_id=task_id, expected_version=(payload or {}).get("expected_version")), ensure_ascii=False))
         elif self.path.startswith("/api/flows/") and self.path.endswith("/run-mock"):
             pkg = self.path[len("/api/flows/"):-len("/run-mock")]
             task_id = None
@@ -2734,7 +2643,7 @@ class Handler(BaseHTTPRequestHandler):
             if err:
                 payload = {}
             sid = (payload or {}).get("start_node_id")
-            self._send(200, json.dumps(flow_run(pkg, mock=True, start_node_id=sid, task_id=locals().get("task_id")), ensure_ascii=False))
+            self._send(200, json.dumps(flow_run(pkg, mock=True, start_node_id=sid, task_id=task_id, expected_version=(payload or {}).get("expected_version")), ensure_ascii=False))
         elif self.path.startswith("/api/flows/") and self.path.endswith("/validate"):
             pkg = self.path[len("/api/flows/"):-len("/validate")]
             payload, err = self._read_json_body()

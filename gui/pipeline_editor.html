@@ -162,6 +162,7 @@
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation:none !important; transition:none !important; } }
   @media (max-width: 640px) { .wrap { padding: 20px 14px 60px; } header { flex-direction: column; align-items: flex-start; } }
 </style>
+<link rel="stylesheet" href="tools.css">
 </head>
 <body>
 <div id="embedHint">当前为内嵌视图，完整功能请打开独立页面</div>
@@ -236,20 +237,45 @@ function toast(msg, kind = "") {
 async function api(path, method = "GET", body) {
   const opt = { method, headers: {} };
   if (body !== undefined) { opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
-  const r = await fetch(path, opt);
-  return r.json();
+  try {
+    const r = await fetch(path, {...opt, signal:AbortSignal.timeout(30000)});
+    const result = await r.json();
+    if (!r.ok) throw Error(result.error || "服务返回 " + r.status);
+    return result;
+  } catch (e) {
+    if (method === "GET") throw e;
+    return {ok:false, error:"操作未确认，请刷新核对。" + e.message};
+  }
 }
 
 /* ---- 加载 ---- */
-async function load() {
+let revision = 0;
+function editing() {
+  return document.hidden || dragFrom !== null || document.activeElement?.closest(".stepform")
+    || document.querySelector('.stepform[data-edited],.stepform:not([data-insert-at=""]),#modal.show');
+}
+document.addEventListener("input", e => {
+  const form = e.target.closest(".stepform");
+  if (form) form.dataset.edited = "1";
+});
+async function load(background = false) {
+  if (background === true && editing()) return;
+  const request = ++revision;
   try {
     const d = await api("/api/pipeline");
-    apps = d.apps || [];
+    if (request !== revision || (background === true && editing())) return;
+    if (!Array.isArray(d.apps)) throw Error(d.error || "应用列表不可用");
+    if (background === true && JSON.stringify(d.apps) === JSON.stringify(apps)) {
+      candidates = d.candidates || [];
+      return;
+    }
+    apps = d.apps;
     candidates = d.candidates || [];
     render();
     $("count").textContent = "共 " + apps.length + " 个 App 自动化" + (d.updated_at ? " · 最近保存 " + d.updated_at : "");
     $("footInfo").textContent = "候选 " + candidates.length + " 个（设备上未加入流水线的 App）";
   } catch (e) {
+    if (background === true || request !== revision) return;
     $("empty").style.display = "block";
     $("empty").textContent = "加载失败：" + e.message + " —— 请确认面板服务已启动";
     toast("加载失败：" + e.message, "err");
@@ -293,6 +319,7 @@ function render() {
         '<button class="mini" data-act="del">删除</button>' +
       '</span>';
     head.addEventListener("click", (e) => {
+      if (e.target.closest("a")) return;
       const act = e.target.dataset.act;
       if (act === "up") { move(i, -1); return; }
       if (act === "down") { move(i, 1); return; }
@@ -499,7 +526,7 @@ function openModal() {
       '<button class="add">添加</button>';
     d.querySelector(".add").addEventListener("click", async () => {
       const r = await api("/api/pipeline/apps", "POST", { pkg: c.pkg });
-      if (r.ok) { toast(r.msg, "ok"); load(); openModal(); }
+      if (r.ok) { toast(r.msg, "ok"); await load(); openModal(); }
       else toast(r.error, "err");
     });
     list.appendChild(d);
@@ -534,7 +561,7 @@ $("lightbox").addEventListener("click", (e) => { if (e.target === $("lightbox"))
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeLightbox(); });
 
 load();
-setInterval(load, 10000);
+setInterval(() => load(true), 10000);
 </script>
 </body>
 </html>

@@ -22,7 +22,7 @@ set "TS=%date% %time%"
 
 rem ---------- 1. python check ----------
 echo [autofw] checking python...
-if exist ".venv\Scripts\python.exe" goto :venv_ok
+if exist ".venv\Scripts\python.exe" goto :check_deps
 where python >nul 2>nul
 if errorlevel 1 goto :err_python
 >>"%LOG%" echo [%TS%] STAGE1 OK: python available
@@ -30,7 +30,9 @@ goto :venv_create
 
 rem ---------- 1.5 install bundled example workflow (first run) ----------
 :install_example
-if exist "state\flows\com.android.settings\main.json" goto :example_done
+rem Do not overwrite a customized task list or interfere with legacy migration.
+if exist "state\flows\com.android.settings" goto :example_done
+if exist "state\flows\com.android.settings.json" goto :example_done
 if not exist "examples\com.android.settings__main.json" goto :example_done
 echo [autofw] installing bundled example workflow...
 if not exist "state\flows\com.android.settings" mkdir "state\flows\com.android.settings"
@@ -74,8 +76,12 @@ echo [ERROR]   .venv\Scripts\python.exe -m pip install --no-user -r requirements
 pause
 exit /b 1
 
+:check_deps
+".venv\Scripts\python.exe" gui\check_deps.py >>"%LOG%" 2>&1
+if not errorlevel 1 goto :venv_ok
+
 :pip_install
-echo [autofw] installing deps (first run)...
+echo [autofw] checking and installing dependencies...
 echo [autofw] This may take 1-3 minutes. Please DO NOT close this window.
 echo [autofw] (no output is normal - progress is written to logs\pip_install.log)
 rem 2026-10-24 UX fix: pip.exe CLI entry points are broken on this setup and
@@ -84,6 +90,9 @@ rem notes) - must use "python -m pip" with --no-user
 ".venv\Scripts\python.exe" -m pip install --no-user -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple >"%LOGDIR%\pip_install.log" 2>&1
 set "PIP_RC=%errorlevel%"
 >>"%LOG%" echo [%TS%] STAGE2 pip rc=%PIP_RC%
+if not "%PIP_RC%"=="0" goto :err_pip
+".venv\Scripts\python.exe" gui\check_deps.py --record >>"%LOGDIR%\pip_install.log" 2>&1
+set "PIP_RC=%errorlevel%"
 if not "%PIP_RC%"=="0" goto :err_pip
 :venv_ok
 

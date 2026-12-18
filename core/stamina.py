@@ -31,12 +31,6 @@ DEFAULT_CROP = [600, 0, 900, 62]
 _STAMINA_RE = re.compile(r"(\d{1,5})\s*[/／]\s*(\d{1,5})")
 
 
-def _ocr(engine, img):
-    res = engine(img)
-    items = res[0] if res else None
-    return items or []
-
-
 def _digit_items(items):
     out = []
     for box, text, score in items:
@@ -69,8 +63,9 @@ def read_stamina(device, crop=None, templates_dir=None):
         return None
     sub = cv2.resize(sub, (sub.shape[1] * 2, sub.shape[0] * 2), interpolation=cv2.INTER_CUBIC)
     try:
-        from .flow_executor import _get_ocr
-        items = _digit_items(_ocr(_get_ocr(), np.ascontiguousarray(sub)))
+        from .flow_executor import recognize_text
+        raw_items, _ = recognize_text(np.ascontiguousarray(sub))
+        items = _digit_items(raw_items)
     except Exception:
         return None
     raw = " ".join(t for _, t in items)

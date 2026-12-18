@@ -1,0 +1,2 @@
+# 仅浏览器验收需要。服务端运行依赖保持在 requirements.txt。
+playwright>=1.46,<2

@@ -21,7 +21,16 @@ stop_gui.bat  :: 停止面板服务
 python main.py --config pipeline.json   # 按 pipeline.json 的 mode 字段执行
 python main.py --no-gate                # 跳过环境自检
 python main.py --no-resume              # 忽略断点从头跑
+python main.py --mode flow --resume-flow # 显式继续未完成的图形流水线
 ```
+
+## 新版画布与更新已有项目
+
+新版控制台点「编辑」打开工作区。左侧管理任务和节点，中间编排流程，右侧搜索本层节点或修改属性。可在画布右上角切换「经典画布」，也可在控制台应用或任务的更多菜单里直接进入。经典控制台的地址仍为 `/index.html`。
+
+升级前建议在停止运行后备份 `state/`、`adapters/templates/` 和 `pipeline.json`。无需转换任务格式。新旧画布共用任务、子图和版本记录。打开画布不会自动重排节点，工具栏中的自动排版只对当前层生效，可撤销。
+
+图形流水线的「启动流水线」默认从头执行。需要接着上次未完成的批次时，选择「继续上次」或在命令行使用 `--resume-flow`。控制台每次启动会在 `state/runs/` 下保存一份独立配置，根目录配置保持原样。详见[使用指南](USER_GUIDE.md)和[验收说明](docs/verification.md)。
 
 ## 两种执行模式（重要）
 
@@ -78,9 +87,9 @@ autofw/
 
 - **点了启动秒退**：控制台会显示退出码与报错末行；完整报错在 `state/pipeline_stderr.log`；环境自检失败（exit_code=2）按日志里的中文提示处理。
 - **端口 8765 被占用**：start.bat 会探测占用者身份并询问；非本项目的进程需要你确认才会处理。
-- **模拟器装在非默认路径**：`core/gate.py` 顶部 ADB/CUSTOMER_CONFIG 常量需改为实际路径（报错信息会带上期望路径）。
+- **模拟器装在非默认路径**：将 `AUTOFW_MUMU_HOME` 设为安装目录，按需设置 `ADB_EXE`、`ADB_ADDR` 和 `AUTOFW_VM_INDEX`。非默认实例请同时指定实例编号和 ADB 地址，重启服务后生效。
 - **分辨率**：模板按 1920×1080@280dpi 校准，请勿改模拟器分辨率。
-- **修改框架行为**：容灾参数在 `pipeline.json` 的 recovery 段；断点续跑无人值守可配 `checkpoint.resume_auto`（skip/continue）。
+- **修改框架行为**：容灾参数在 `pipeline.json` 的 recovery 段；旧适配器模式可配 `checkpoint.resume_auto`。图形模式使用独立的任务级断点。
 
 ## 历史备份说明
 

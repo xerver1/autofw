@@ -34,6 +34,7 @@ import logging
 import os
 import sys
 import threading
+from .storage import atomic_json, locked
 import time
 from datetime import datetime as _dt
 
@@ -140,8 +141,16 @@ def save_flow(pkg, payload):
     name = (payload.get("name") or pkg).strip() or pkg
     with _lock:
         old = load_flow(pkg)
-        version = (old.get("version") or 0) + 1 if old else 1
-        rec = {"pkg": pkg, "name": name, "version": version,
+        if old is None and os.path.exists(_flow_path(pkg)):
+            return {"ok": False, "error": "原工作流不可读，已停止写入"}
+        if old and (payload.get("expected_version", old.get("version", 0)) != old.get("version", 0)
+                    or payload.get("expected_name", old.get("name")) != old.get("name")):
+            return {"ok": False, "conflict": True, "error": "任务已被更新，请重新载入"}
+        try:
+            version = int((old or {}).get("version") or 0) + 1
+        except (TypeError, ValueError):
+            version = 2
+        rec = {**(old or {}), "pkg": pkg, "name": name, "version": version,
                "updated": time.strftime("%Y-%m-%d %H:%M:%S"),
                "graph": graph, "subgraphs": subgraphs,
                "versions": []}
@@ -153,8 +162,7 @@ def save_flow(pkg, payload):
             rec["versions"] = hist[-MAX_VERSION_KEEP:]
         os.makedirs(FLOWS_DIR, exist_ok=True)
         try:
-            with open(_flow_path(pkg), "w", encoding="utf-8") as f:
-                json.dump(rec, f, ensure_ascii=False, indent=2)
+            atomic_json(_flow_path(pkg), rec)
         except OSError as e:
             return {"ok": False, "error": "保存失败（磁盘/权限）: %s" % e}
         return {"ok": True, "version": version, "msg": "已保存 v%d" % version}
@@ -239,7 +247,12 @@ def _validate_graph(nodes, edges, subgraphs, issues, prefix, depth):
         if t == "break" or (t == "action" and cfg.get("op") == "break"):
             pass  # break：语义合法；是否在循环内由引擎运行时判定
         elif t == "action" and not cfg.get("action"):
-            issues.append({"node": n["id"], "level": "warning", "msg": "%s动作节点未配置动作" % loc})
+            if cfg.get("op"):
+                message = "DSL 第 %s 行，动作 %s 缺少可执行参数，请先配置动作" % (
+                    n.get("dslLine") or "?", cfg["op"])
+                issues.append({"node": n["id"], "level": "error", "msg": loc + message})
+            else:
+                issues.append({"node": n["id"], "level": "warning", "msg": "%s动作节点未配置动作" % loc})
         if t == "print" and not str(cfg.get("text") or "").strip():
             issues.append({"node": n["id"], "level": "warning", "msg": "%s打印节点未填写打印内容" % loc})
         if t in BRANCH_TYPES:
@@ -1015,13 +1028,13 @@ def _ts():
 # ---------- 运行台账 ----------
 
 def save_run_log(pkg, summary):
-    with _lock:
+    with _lock, locked(LOGS_FILE):
         try:
             with open(LOGS_FILE, "r", encoding="utf-8") as f:
                 logs = json.load(f)
             if not isinstance(logs, list):
-                logs = []
-        except (OSError, ValueError):
+                raise ValueError("运行台账格式异常")
+        except FileNotFoundError:
             logs = []
         rec = {"id": "run_%s" % _dt.now().strftime("%Y%m%d_%H%M%S_%f"),
                "pkg": pkg, "started": summary.get("started") or _ts(),
@@ -1036,12 +1049,7 @@ def save_run_log(pkg, summary):
                 rec[_k] = summary[_k]
         logs.append(rec)
         logs = logs[-100:]
-        os.makedirs(FLOWS_DIR, exist_ok=True)
-        try:
-            with open(LOGS_FILE, "w", encoding="utf-8") as f:
-                json.dump(logs, f, ensure_ascii=False, indent=2)
-        except OSError:
-            pass
+        atomic_json(LOGS_FILE, logs)
         return rec["id"]
 
 

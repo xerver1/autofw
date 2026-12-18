@@ -144,7 +144,10 @@ function parseProgram(tokens) {
     if (isKW(tk, 'break')) return parseBreak();
     if (isKW(tk, 'return')) { p.i++; skipToNL(); return { kind: 'return', line: tk.line }; }
     if (isKW(tk, 'exit')) return parseExit();
-    if (isKW(tk, 'continue')) { p.i++; skipToNL(); return { kind: 'continue', line: tk.line }; }
+    if (isKW(tk, 'continue')) {
+      diags.push(diag('E107', tk.line, '执行器暂不支持 continue'));
+      skipToNL(); return null;
+    }
     if (isKW(tk, 'log') || isKW(tk, 'warn') || isId(tk, 'traceprint')) return parseLog(tk);
     if (tk.t === 'ID' && tk.v.toLowerCase() === 'let') return parseLet();
     if (tk.t === 'ID' && tk.v.toLowerCase() === 'call') return parseCall();
@@ -158,6 +161,11 @@ function parseProgram(tokens) {
     const cond = parseExpr(['then']);
     const th = p.tokens[p.i];
     if (isKW(th, 'then') || isId(th, 'then')) p.i++;
+    // 单行保护条件。仅当整行恰为 if … then break end 时消费行尾。
+    if (th && th.v.toLowerCase() === 'then' && isKW(p.tokens[p.i], 'break') &&
+        isKW(p.tokens[p.i + 1], 'end') && p.tokens[p.i + 2]?.t === 'NL') {
+      return { kind:'if', line, cond, then:{stmts:[parseBreak()]}, elseIfs:[], elseBody:null };
+    }
     pushCtrl('if');
     const stopIf = (tk) => (tk && tk.t === 'KW' && (tk.v.toLowerCase() === 'else' || tk.v.toLowerCase() === 'elseif')) || (isKW(tk, 'end') && peekType() === 'if');
     const thenBody = parseBlock('if', stopIf);
