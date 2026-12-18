@@ -2,1992 +2,1388 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>autofw 控制台 · 新版</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23008AFF'/%3E%3Ctext x='16' y='22' font-size='16' text-anchor='middle' fill='%23fff' font-family='sans-serif'%3EA%3C/text%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>autofw · 自动化控制台</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232563eb'/%3E%3Cpath d='m7 23 9-16 9 16h-6l-3-6-3 6z' fill='white'/%3E%3C/svg%3E">
 <style>
-/* ================= Today 设计语言 · 设计令牌 ================= */
+/* 外观和公用控件 */
 :root {
-  /* 黎明底色（三层半透明铺在冷灰底上） */
-  --dawn-1: rgba(172, 205, 236, 0.45);   /* 雨蓝 */
-  --dawn-2: rgba(231, 235, 244, 0.50);   /* 月洗蓝 */
-  --dawn-3: rgba(255, 221, 185, 0.42);   /* 柔桃 */
-  --base: #EDF2F7;
+  color-scheme: light;
+  --bg:#f4f7fb; --card:#fff; --ink:#172339; --text:#394963; --muted:#61718a;
+  --line:#e2e8f2; --edge:#d6dfec; --hover:#f6f9fd;
+  --blue:#205cda; --soft:#edf4ff; --border:#c9dcff;
+  --ok:#087d58; --warn:#a55a06; --err:#c13240; --bad-bg:#fff2f2;
+  --shadow:0 2px 5px #20376505,0 1px 2px #20376504;
+  --gap:18px; --pad:22px; --row:14px; --nav:62px;
+  --mono:Consolas,"SFMono-Regular","Liberation Mono",monospace;
+}
+:root.dark {
+  color-scheme: dark;
+  --bg:#0e1523; --card:#172132; --ink:#eef3ff; --text:#d0dcee; --muted:#a0b1ca;
+  --line:#2c394e; --edge:#3b4a65; --hover:#1d2a40;
+  --blue:#87b4ff; --soft:#21365b; --border:#35578f;
+  --ok:#52dbac; --warn:#ffc577; --err:#ff9198; --bad-bg:#402633;
+}
+:root.compact { --gap:12px; --pad:16px; --row:8px; --nav:54px }
+* { box-sizing:border-box }
+body,h1,h2,h3,p,dl,dd { margin:0 }
+body { background:var(--bg); color:var(--text); font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei UI","PingFang SC","Noto Sans CJK SC",sans-serif }
+h1,h2,h3,.brand { color:var(--ink); line-height:1.4 }
+h1 { font-size:22px; letter-spacing:-.4px }
+h2,h3 { font-size:16px; font-weight:650 }
+h2 { display:flex; gap:9px; align-items:center }
+i,svg { flex:none; display:block }
+svg:where([aria-hidden]:not([width]):not(.circuit)) { width:17px; height:17px }
+h2 i { color:var(--blue) }
+h2 i svg { width:19px; height:19px }
+button,input,select,.btn { font:inherit; color:inherit; border-radius:8px; border:1px solid var(--edge); background:var(--card) }
+button,a,summary,select,label:has(input[type=checkbox]) { cursor:pointer; touch-action:manipulation }
+button,.btn,a { display:inline-flex; align-items:center; justify-content:center; text-decoration:none; gap:7px; white-space:nowrap; font-weight:500; transition:background .15s,border-color .15s,color .15s }
+button,.btn,select { padding:0 13px; min-height:36px }
+a,.link { color:var(--blue) }
+button:not(:disabled):hover,.btn:hover { color:var(--blue); border-color:var(--border); background:var(--soft) }
+button:disabled,input:disabled { opacity:.52; cursor:not-allowed }
+button:active:not(:disabled) { transform:translateY(1px) }
+button.primary { background:#2563eb; color:white; border-color:#205ce0; box-shadow:0 2px 4px #2258c422 }
+button.primary:not(:disabled):hover { background:#184eca; color:white; border-color:#144ecb }
+button.soft { background:var(--soft); border-color:var(--border); color:var(--blue) }
+.icon,.link,.tab { background:none; border-color:transparent; padding:0 4px; min-height:30px }
+.icon { color:var(--muted); width:32px; height:32px; flex:none }
+.link { font-size:13px }
+button.danger { color:var(--err) }
+button.danger:not(:disabled):hover { color:var(--err); background:var(--bad-bg); border-color:var(--err) }
+input:not([type=checkbox]) { padding:7px 10px; min-width:0 }
+input[type=checkbox] { accent-color:#2563eb; width:16px; height:16px; flex:none; cursor:pointer; margin:0; vertical-align:middle }
+input::placeholder { color:var(--muted) }
+.search { display:flex; align-items:center; flex:1; min-width:0; position:relative }
+.search i { position:absolute; left:11px; color:var(--muted); pointer-events:none }
+.search input[type=search] { padding-left:35px; width:100%; height:37px }
+:focus-visible { outline:3px solid #5798ff; outline-offset:2px }
+[hidden] { display:none!important }
+.row { display:flex; align-items:center; gap:10px; min-width:0 }
+.spacer { flex:1 }
+.wrap { width:min(1440px,100%); padding:0 32px; margin:auto }
+header { position:sticky; top:0; z-index:12; background:color-mix(in srgb,var(--card) 94%,transparent); backdrop-filter:blur(15px); border-bottom:1px solid var(--line) }
+nav { height:var(--nav) }
+.brand { font-size:22px; font-weight:750; letter-spacing:-.85px }
+.navlinks { height:100%; margin-left:32px; gap:24px }
+.navlinks a { height:100%; color:var(--muted); border-bottom:3px solid transparent; padding:3px 4px 0 }
+.navlinks a:hover,.navlinks a[aria-current] { color:var(--blue) }
+.navlinks a[aria-current] { border-color:var(--blue); font-weight:600 }
+.classic { font-size:13px; min-height:32px; color:var(--text); padding:0 11px }
+.classic svg { width:14px; height:14px }
+#btnSettings svg { width:20px; height:20px }
+#navToggle,#panes,.mini-title { display:none }
+.heading { color:var(--muted); font-size:13px; margin:calc(var(--gap) + 4px) 0 var(--gap) }
+#updated { font-variant-numeric:tabular-nums; border-left:1px solid var(--edge); padding-left:12px; line-height:1 }
+#updated:empty { display:none }
+.status { display:inline-flex; align-items:center; gap:8px; font-size:13px; font-weight:500 }
+.status:before { content:""; width:7px; height:7px; border-radius:50%; background:currentColor; opacity:.8 }
+[data-tone=ok],.ok { color:var(--ok) }
+[data-tone=warn] { color:var(--warn) }
+[data-tone=err],.err { color:var(--err) }
+[data-tone=blue] { color:var(--blue) }
+.panel { background:var(--card); border-radius:14px; border:1px solid var(--line); box-shadow:var(--shadow); min-width:0 }
+.pill,.count { font-size:12px; padding:2px 9px; line-height:18px; border-radius:20px; background:color-mix(in srgb,currentColor 9%,transparent); font-weight:600 }
+.count { color:var(--muted); font-variant-numeric:tabular-nums; padding:1px 8px }
+.count:empty { display:none }
+#failCount.active { color:var(--err) }
 
-  /* 墨色透明度分层 */
-  --ink-85: rgba(0, 0, 0, 0.85);
-  --ink-65: rgba(0, 0, 0, 0.65);
-  --ink-60: rgba(0, 0, 0, 0.60);
-  --ink-48: rgba(0, 0, 0, 0.48);
-  --ink-38: rgba(0, 0, 0, 0.38);
-  --ink-10: rgba(0, 0, 0, 0.10);
-  --ink-05: rgba(0, 0, 0, 0.05);
+/* 运行概览 */
+#run { padding:var(--pad) calc(var(--pad) + 5px); position:relative; background:linear-gradient(110deg,var(--card) 34%,var(--soft) 100%); border-color:var(--border); isolation:isolate }
+.circuit { position:absolute; top:0; height:100%; width:45%; right:11%; color:#508df1; z-index:-1; mask-image:linear-gradient(90deg,transparent,#000 30% 76%,transparent) }
+#run.active .circuit,#run.problem .circuit { display:none }
+#mode,.subline,#metrics { color:var(--muted); font-size:13px }
+.run-main { justify-content:space-between; gap:18px }
+.run-info { min-width:0; overflow-wrap:anywhere; max-width:55% }
+.active .run-info,.problem .run-info { max-width:100% }
+#heavyTask { display:block; font-size:21px; margin:7px 0 4px; letter-spacing:-.3px }
+.subline { flex-wrap:wrap; gap:4px 14px }
+.subline .link { padding:0; min-height:20px }
+#controls button { height:40px; padding:0 18px; font-weight:600 }
+#controls button[hidden] { display:none }
+#controls.sticky { position:fixed; top:var(--nav); left:0; right:0; height:52px; padding:0 max(24px,calc(50% - 684px)); background:var(--card); z-index:11; border-bottom:1px solid var(--edge); box-shadow:var(--shadow) }
+#controls.sticky .mini-title { display:block; font-weight:600; margin-right:auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#run:has(.sticky) { isolation:auto }
+#metrics { margin-top:14px; font-variant-numeric:tabular-nums }
+#metrics .row { gap:6px }
+#metrics time { color:var(--ink); font-weight:600 }
+progress { display:block; border:none; appearance:none; width:100%; height:7px; margin-bottom:9px; border-radius:6px; overflow:hidden; background:var(--edge); accent-color:var(--blue) }
+progress::-webkit-progress-bar { background:var(--edge) }
+progress::-webkit-progress-value { background:var(--blue); border-radius:6px; transition:width .25s }
+.paused progress::-webkit-progress-value { background:var(--warn) }
 
-  /* 主题蓝（唯一强调色） */
-  --accent: #008AFF;
-  --accent-text: #005AA6;
-  --accent-soft: rgba(0, 138, 255, 0.10);
-  --link: #3DA9DA;
+/* 工作区 */
+.workspace { display:grid; grid-template-columns:minmax(0,1fr) clamp(300px,28%,395px); grid-template-rows:auto 1fr auto; gap:var(--gap); margin:var(--gap) 0 32px }
+#apps { grid-area:1/1/3/2 }
+#device { grid-area:1/2 }
+#issues { grid-area:2/2; align-self:start }
+#logs { grid-area:3/1/4/-1 }
+.section-head { padding:var(--pad) var(--pad) 0 }
+.filters { margin:16px var(--pad) }
+.filters select { height:37px; font-size:13px }
+.placeholder { text-align:center; padding:26px 12px; color:var(--muted); font-size:13px }
+.placeholder p { margin:6px 0 16px }
+.placeholder .btn { color:var(--text) }
+.empty-art { margin:0 auto 14px; display:grid; place-items:center; width:60px; height:60px; color:var(--blue); background:var(--soft); border:1px solid var(--border); border-radius:18px; transform:rotate(-7deg); position:relative }
+.empty-art i:first-child svg { width:33px; height:33px }
+.empty-art i+ i { background:#2563eb; padding:2px; border-radius:50%; color:white; position:absolute; right:-6px; bottom:-3px; border:2px solid var(--card); transform:rotate(7deg) }
+#appMessage { padding:6px var(--pad); color:var(--warn); font-size:13px }
+.columns,.app-head { display:grid; align-items:center; grid-template-columns:84px minmax(0,1fr) 100px auto; gap:10px; padding:var(--row) var(--pad) }
+.columns { background:var(--hover); padding-block:9px; font-size:12px; color:var(--muted); border-block:1px solid var(--line) }
+.columns span:nth-child(3),.task-count { text-align:center }
+.columns span:last-child { width:196px; text-align:right; padding-right:7px }
+.app-row+.app-row { border-top:1px solid var(--line) }
+.app-head:hover,.task-row:hover { background:var(--hover) }
+.app-row:last-child .app-head { border-radius:0 0 14px 14px }
+.caret-btn { margin-left:-7px }
+.caret-btn i { transform:rotate(-90deg); transition:transform .15s }
+.open .caret-btn i { transform:none }
+.app-id { min-width:0; gap:11px; cursor:pointer }
+.app-icon { width:36px; height:36px; flex:none; border-radius:10px; display:grid; place-items:center; background:var(--soft); color:var(--blue); font-weight:700; position:relative; overflow:hidden }
+.app-icon img { position:absolute; width:100%; height:100%; object-fit:cover }
+.app-name { font-weight:600; color:var(--ink); overflow-wrap:anywhere }
+.app-pkg { font-size:12px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.app-id>div { min-width:0 }
+.task-count { font-variant-numeric:tabular-nums; font-size:13px; color:var(--muted) }
+.actions,.task-ops,.task-toolbar,.fops { gap:6px }
+.actions button,.actions .btn,.task-list button,.task-list .btn,.fops button { font-size:13px; padding:0 9px; min-height:31px; gap:4px }
+.actions .icon,.task-list .icon { padding:0 }
+.actions svg,.task-list svg { width:15px; height:15px }
+.more { position:relative }
+.dropdown { background:var(--card); position:absolute; z-index:6; right:0; top:calc(100% + 4px); border:1px solid var(--line); border-radius:10px; padding:5px; box-shadow:0 8px 28px #0f172a22 }
+.dropdown button { width:100%; justify-content:start; border:none }
+.app-row:not(.open) .task-list { display:none }
+.task-list { margin:0 var(--pad) var(--row); padding:8px 12px; border-radius:10px; border:1px solid var(--line); background:var(--hover) }
+.task-row,.task-toolbar,.add-row { display:flex; align-items:center; gap:9px; padding:7px 0 }
+.task-toolbar { flex-wrap:wrap; font-size:12px; color:var(--muted); padding-top:0 }
+.task-toolbar .hint { margin-right:auto }
+.task-hint { font-size:13px; margin:5px }
+.task-row { border-top:1px solid var(--line) }
+.task-row .task-name,.rename-input,.add-input { flex:1; min-width:0; overflow-wrap:anywhere }
+.task-row .task-name { color:var(--ink) }
+.task-row .task-state { color:var(--muted); font-size:12px }
+.task-row.current,.app-row.current .app-head { background:var(--soft) }
+.task-row.current .task-state { color:var(--blue) }
+.add-row { padding-bottom:0 }
+.grip { cursor:grab; color:var(--muted); padding:4px }
+.task-row.dragging { opacity:.4 }
+.drop-line { position:fixed; height:3px; background:var(--blue); z-index:20; pointer-events:none }
+.side { padding:calc(var(--pad) - 5px) var(--pad) var(--pad) }
+dl { margin:10px 0 15px }
+dl>div,#settingsModal label { display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:34px }
+dt { color:var(--muted); font-size:13px }
+.device-buttons { flex-wrap:wrap; gap:8px }
+.device-buttons button { flex:1; padding-inline:9px; font-size:13px }
+#issues h2 i { color:var(--warn) }
+#failures { max-height:320px; overflow:auto; margin-top:14px; font-size:13px; color:var(--muted) }
+#failures .ok { gap:8px }
+.fail-row { padding:12px 0; border-top:1px solid var(--line); overflow-wrap:anywhere }
+.fail-row b { color:var(--ink) }
+.fail-row p { margin:4px 0 9px; color:var(--text) }
+.fail-row small { color:var(--muted); display:block; margin-top:4px }
+#history { margin:0 0 0 auto; border-radius:0; height:100%; max-height:100% }
+#records { margin:15px 0; font-size:13px }
+summary { color:var(--muted); margin-bottom:10px }
 
-  /* 状态色（色点/文字/底色三档） */
-  --ok: #30A46C;    --ok-soft: rgba(48, 164, 108, 0.10);
-  --warn: #FFC53D;  --warn-soft: rgba(255, 197, 61, 0.14);
-  --err: #E5484D;   --err-soft: rgba(229, 72, 77, 0.10);
-  --info: #0090FF;  --info-soft: rgba(0, 144, 255, 0.10);
-  --violet: #8B5CF6;
+/* 日志 */
+#logs { background:#101a2b; border-color:#1c2a40; color:#b7c6dd; --muted:#a5b6d0; --blue:#9ac3ff; --border:#395071; --soft:#26395a; --edge:#324461; --card:#101a2b; font-size:13px }
+.log-head { gap:7px; padding:10px 16px; flex-wrap:wrap; border-bottom:1px solid #28374d }
+.log-head h2 { color:#f4f7ff; font-size:15px; margin-right:16px }
+.log-head h2 i { color:#81aff9 }
+.log-head .tab { padding:0 12px }
+.log-head .tab[aria-pressed=true] { background:#283b5c; color:#dfebff }
+.log-filters { gap:14px; margin-right:8px }
+.log-filters label { display:flex; align-items:center; gap:6px; white-space:nowrap }
+.log-filters input[type=search] { width:180px; height:32px; color:white; color-scheme:dark }
+.log-filters input[type=checkbox] { width:14px; height:14px; color-scheme:dark }
+.log-body { position:relative; padding:12px 20px 16px }
+#logHint { color:#93bfff; overflow-wrap:anywhere }
+#log { font:13px/1.85 var(--mono); white-space:pre-wrap; height:var(--log-height,240px); overflow:auto; color:#b9cbe4; overflow-wrap:anywhere; scrollbar-color:#445575 transparent }
+#log .ll-t { color:#859ab8 }
+#log .ll-src { color:#aabffc }
+#log .lv-info { color:#61dab1 }
+#log .lv-warning { color:#ffd078 }
+#log .lv-error,#log .lv-critical { color:#ff889a }
+#log .ll-cur { color:#eef4ff }
+#resize { position:absolute; bottom:0; left:0; right:0; height:14px; display:grid; place-items:center; cursor:ns-resize; touch-action:none }
+#resize:after { content:""; width:54px; height:4px; border-radius:4px; background:#435574 }
+#newLog { position:absolute; bottom:16px; right:28px; background:#234b90; color:white }
+#logs.fold .log-body,#logs.fold .log-filters { display:none }
+#logs.fold #foldLog { transform:rotate(180deg) }
+#logs.zoom { position:fixed; inset:0; z-index:40; display:flex; flex-direction:column; border-radius:0; overflow:auto }
+#logs.zoom .log-body { display:flex; flex-direction:column; flex:1 }
+#logs.zoom #log { height:auto; flex:1 1 0 }
+#logs.zoom #resize { display:none }
+body:has(dialog[open]),body:has(.zoom) { overflow:hidden }
 
-  /* 表面 */
-  --glass-82: rgba(255, 255, 255, 0.82);
-  --glass-94: rgba(255, 255, 255, 0.94);
-  --glass-line: rgba(255, 255, 255, 0.85);
-  --glass-stroke: rgba(0, 0, 0, 0.06);
-  --shadow-near: 0 1px 2px rgba(30, 50, 80, 0.06);
-  --shadow-mid: 0 10px 24px rgba(30, 50, 80, 0.07);
-  --heavy-card: linear-gradient(168deg, #1E1E1E, #6D6D6D);
+/* 弹窗与通知 */
+dialog { background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:16px; padding:var(--pad); width:min(92%,440px); box-shadow:0 16px 48px #0f172a25; max-height:90dvh; overflow:auto }
+dialog::backdrop { background:#0b162960; backdrop-filter:blur(3px) }
+#settingsModal label { margin-top:12px }
+#settingsModal select,#height { width:116px }
+#scan { width:min(92%,520px) }
+#scanList { max-height:48vh; overflow:auto; margin-bottom:14px }
+#scanSearch { width:100%; margin:14px 0 }
+.scan-item { padding:9px 5px; overflow-wrap:anywhere }
+.scan-item small { display:block; color:var(--muted) }
+.scan-item:has(:disabled) { opacity:.6 }
+#toast { position:fixed; bottom:22px; left:50%; transform:translateX(-50%); z-index:80; pointer-events:none; width:max-content; max-width:90vw }
+.t { margin-top:6px; padding:10px 16px; border-radius:10px; background:#1a2b46; box-shadow:0 5px 26px #0f172a25; color:white; overflow-wrap:anywhere }
+.t.err { background:#ad3041 }
+#btnRefreshStatus:disabled svg,#btnRefreshMumu:disabled svg,[aria-busy=true] i { animation:spin 1s linear infinite }
+@keyframes spin { to { transform:rotate(360deg) } }
+@media (prefers-reduced-motion:reduce) { * { transition:none!important; animation:none!important } }
+.no-anim * { transition:none!important; animation:none!important }
 
-  /* 圆角刻度 */
-  --r-panel: 24px; --r-card: 18px; --r-inline: 12px; --r-pill: 999px;
-
-  /* 间距刻度 */
-  --gap-section: 44px; --gap-block: 22px; --pad-panel: 28px; --gap-para: 13px;
-
-  /* 字体栈 */
-  --font: "Figtree", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei",
-          "Noto Sans CJK SC", "Source Han Sans SC", "Hiragino Sans GB", sans-serif;
-  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-
-  /* 动效 */
-  --ease-out: cubic-bezier(.16, 1, .3, 1);
-  --dur-fast: 0.16s; --dur: 0.2s;
+/* 适合与模拟器并排的窄窗口 */
+@media(max-width:1190px) {
+  .wrap { padding-inline:20px }
+  :root { --pad:16px; --gap:14px }
+  .app-head,.columns { grid-template-columns:72px minmax(0,1fr) 74px auto; gap:5px }
+  .app-id { gap:6px }
+  .log-head { gap:4px }
+  .log-filters { gap:9px }
+  .log-filters input[type=search] { width:150px }
+  .circuit { right:14%; width:38% }
+}
+@media(max-width:999px) {
+  .workspace { display:flex; flex-direction:column }
+  #device { order:-1; display:flex; align-items:center; flex-wrap:wrap; gap:8px 18px; padding:12px var(--pad) }
+  #device h2 { font-size:14px }
+  #device dl { display:flex; flex:1; flex-wrap:wrap; gap:2px 15px; margin:0 }
+  dl>div { min-height:24px; gap:6px }
+  .device-buttons button { min-height:32px }
+  #panes { display:flex; gap:2px; padding:3px; border-radius:10px; background:var(--line) }
+  #panes button { flex:1; background:none; border:none; font-size:13px; padding-inline:5px; min-height:32px }
+  #panes [aria-pressed=true] { background:var(--card); color:var(--blue); box-shadow:var(--shadow) }
+  #issues { align-self:stretch }
+  body:not([data-pane=issues]) #issues,body:not([data-pane=apps]) #apps,body:not([data-pane=logs]) #logs:not(.zoom) { display:none }
+  .navlinks { margin-left:12px; gap:12px }
+  .log-filters { order:2; width:100%; margin:5px 0 }
+  .log-filters input[type=search] { width:100% }
+  .run-info { max-width:65% }
+  .circuit { display:none }
+}
+@media(max-width:760px) {
+  #navToggle { display:inline-flex }
+  .navlinks { display:none; position:absolute; inset:100% 0 auto; height:auto; background:var(--card); padding:10px 16px; margin:0; box-shadow:0 8px 15px #12204010; flex-wrap:wrap }
+  .navlinks.show { display:flex }
+  .navlinks a { height:38px }
+  .wrap { padding-inline:14px }
+  .heading { margin:12px 0 }
+  h1 { font-size:19px }
+  .app-head { grid-template-columns:64px minmax(0,1fr) auto }
+  .app-head .actions { grid-column:2/-1; flex-wrap:wrap }
+  .columns { display:none }
+  .run-main { flex-wrap:wrap; gap:12px }
+  .run-info { max-width:100% }
+  #controls:not(.sticky) { margin-left:auto }
+  #run { padding:var(--pad) }
+  #controls button { padding:0 12px; height:36px }
+  .task-row { flex-wrap:wrap; gap:6px }
+  .task-row .task-ops { width:100%; justify-content:end }
+  .task-row .task-name { min-width:70px }
+  #updated { display:none }
+  #device { display:block }
+  #device dl { margin:6px 0 12px }
+  .log-head h2,.log-head .tab { margin-right:0; font-size:13px }
+  .log-head .tab { padding:0 5px }
+  .log-head,.log-body { padding-inline:9px }
+  #controls.sticky { padding-inline:12px }
+  #controls.sticky button { flex:none }
+}
+@media(max-width:520px) {
+  :root,:root.compact { --pad:13px; --gap:12px; --nav:54px }
+  .brand { font-size:19px; gap:5px }
+  nav.row { gap:5px }
+  .brand>svg { width:29px }
+  .classic { padding-inline:8px }
+  .section-head,.heading { gap:5px }
+  h2 { font-size:15px; gap:5px }
+  .filters { gap:6px; margin-block:10px }
+  .filters select,.section-head button { font-size:12px; padding-inline:6px }
+  .filters input,.log-filters { font-size:12px }
+  #run:not(.active) #controls { width:100% }
+  #btnStart { width:100% }
+  #heavyTask { font-size:18px }
+  #metrics .row { flex-wrap:wrap; gap:3px }
+  #metrics { font-size:12px }
+  .task-list { margin-inline:6px; padding-inline:7px }
+  .task-toolbar .hint { width:100% }
+  .app-head { padding-inline:10px; grid-template-columns:55px minmax(0,1fr) auto }
+  .app-head .actions { grid-column:1/-1; justify-content:end }
+  .task-count { font-size:12px }
+  .app-icon { width:29px; height:29px }
+  .log-head h2 { font-size:0; gap:0 }
+  .log-filters { flex-wrap:wrap }
+  .log-filters .search { min-width:100% }
+  .log-head .icon { width:28px }
+  #device dl { gap:3px 9px }
+  dt,dd.status { font-size:12px }
+  .actions button,.task-list button,.task-list .btn,.actions .btn { min-height:34px }
+  .navlinks { gap:4px }
+  .navlinks a { font-size:13px }
+  .fops { flex-wrap:wrap }
 }
 
-* { margin: 0; padding: 0; box-sizing: border-box; }
-
-html { font-size: 16px; }
-
-body {
-  font-family: var(--font);
-  color: var(--ink-85);
-  background: var(--base);
-  min-height: 100vh;
-  position: relative;
-  overflow-x: hidden;
-  font-size: 14px;
-  line-height: 1.5;
-}
-
-/* 晨光层：三层渐变 + 两团呼吸光斑 */
-body::before {
-  content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
-  background:
-    radial-gradient(ellipse 900px 500px at 15% -5%, var(--dawn-1), transparent 65%),
-    radial-gradient(ellipse 800px 550px at 90% 15%, var(--dawn-2), transparent 60%),
-    radial-gradient(ellipse 750px 480px at 60% 105%, var(--dawn-3), transparent 62%);
-}
-.orb { position: fixed; border-radius: 50%; filter: blur(90px); pointer-events: none; z-index: 0; }
-.orb-warm { width: 480px; height: 480px; top: -140px; right: -100px;
-  background: rgba(255, 200, 140, 0.45); animation: breathe 6s ease-in-out infinite; }
-.orb-cool { width: 420px; height: 420px; top: 180px; left: -140px;
-  background: rgba(170, 180, 235, 0.42); animation: breathe 6s ease-in-out 3s infinite; }
-@keyframes breathe { 0%, 100% { opacity: 0.7; transform: scale(1); } 50% { opacity: 1; transform: scale(1.06); } }
-
-/* 动效尊重系统设置 */
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition: none !important; }
-}
-.no-anim *, .no-anim *::before, .no-anim *::after { transition: none !important; animation: none !important; }
-.no-anim .nb-block { opacity: 1 !important; }
-
-/* 入场动效 */
-.nb-block { animation: nbRise 0.9s var(--ease-out) both; }
-@keyframes nbRise { from { opacity: 0; transform: translateY(10px); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
-
-/* ================= 布局容器 ================= */
-.nb-wrap { position: relative; z-index: 1; max-width: 1060px; margin: 0 auto; padding: 0 28px 60px; }
-
-/* ================= 顶栏（浮动圆角玻璃卡：粘顶 + 四角圆角 + 描边投影） ================= */
-.nb-top {
-  position: sticky; top: 12px; z-index: 50;
-  background: rgba(255, 255, 255, 0.82); backdrop-filter: blur(14px) saturate(160%); -webkit-backdrop-filter: blur(14px) saturate(160%);
-  border: 1px solid var(--glass-stroke); border-radius: var(--r-card);
-  box-shadow: var(--shadow-near), var(--shadow-mid);
-  margin: 14px 0 34px; padding: 12px 18px;
-  display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
-}
-.nb-top .nb-brand { font-weight: 700; font-size: 15px; color: var(--ink-85); letter-spacing: 0.02em; }
-.nb-top .nb-brand small { font-weight: 500; color: var(--ink-48); margin-left: 8px; font-size: 12px; }
-.nb-top .nb-links { display: flex; gap: 6px; margin-left: auto; align-items: center; flex-wrap: wrap; }
-
-/* ================= 通用组件 ================= */
-/* 胶囊按钮 */
-.nb-btn {
-  display: inline-flex; align-items: center; gap: 6px; border: none; cursor: pointer;
-  font-family: var(--font); font-size: 13px; font-weight: 600;
-  padding: 8px 18px; border-radius: var(--r-pill);
-  transition: transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast), background var(--dur-fast);
-}
-.nb-btn:active { transform: scale(0.98); }
-.nb-btn:disabled { opacity: 0.4; cursor: default; }
-.nb-btn-primary { background: var(--accent); color: #fff; box-shadow: var(--shadow-near); }
-.nb-btn-primary:hover:not(:disabled) { background: var(--accent-text); box-shadow: var(--shadow-mid); }
-.nb-btn-ghost { background: var(--glass-82); color: var(--ink-65); border: 1px solid var(--glass-stroke); }
-.nb-btn-ghost:hover:not(:disabled) { background: var(--glass-94); color: var(--ink-85); }
-.nb-btn-danger { background: transparent; color: var(--err); border: 1px solid rgba(229, 72, 77, 0.3); }
-.nb-btn-danger:hover:not(:disabled) { background: var(--err-soft); }
-/* 键盘可达性：统一焦点环（此前仅输入框改边框色，按钮无焦点样式） */
-button:focus-visible, a:focus-visible, input:focus-visible, [tabindex]:focus-visible {
-  outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
-
-/* 白玻璃卡片 */
-.nb-card {
-  background: var(--glass-82); border: 1px solid var(--glass-line);
-  border-radius: var(--r-card); box-shadow: var(--shadow-near), var(--shadow-mid);
-  padding: var(--pad-panel); margin-bottom: var(--gap-section);
-}
-.nb-card h3 { font-size: 14px; font-weight: 700; color: var(--ink-85); margin-bottom: var(--gap-para); letter-spacing: 0.02em; }
-.nb-card .nb-sub { font-size: 13px; color: var(--ink-60); margin-bottom: var(--gap-para); }
-
-/* 重卡样式（2026-12-03 起「当前运行」已并入白卡，这里保留备用） */
-.nb-heavy {
-  background: var(--heavy-card); color: #fff; border-radius: var(--r-card);
-  padding: var(--pad-panel); margin-bottom: var(--gap-section);
-}
-.nb-heavy .nb-heavy-title { font-size: 12px; color: rgba(255,255,255,0.6); letter-spacing: 0.08em; margin-bottom: 8px; }
-.nb-heavy .nb-heavy-value { font-size: 26px; font-weight: 700; }
-.nb-heavy .nb-heavy-sub { font-size: 13px; color: rgba(255,255,255,0.7); margin-top: 6px; }
-
-/* 合并后的「当前运行」卡：大字 = App 名 · 子任务名 */
-.nb-run-title { font-size: 22px; font-weight: 700; color: var(--ink-85); line-height: 1.35; margin-bottom: 12px; word-break: break-word; }
-.nb-run-title .sep { color: var(--ink-38); font-weight: 600; margin: 0 8px; }
-.nb-run-title .sub { color: var(--ink-65); font-weight: 600; font-size: 19px; }
-.nb-run-idle { font-size: 12px; color: var(--ink-48); margin: -6px 0 12px; }
-
-/* 状态行 */
-.nb-status {
-  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-  background: var(--glass-82); border: 1px solid var(--glass-line);
-  border-radius: var(--r-pill); padding: 10px 20px; margin-bottom: var(--gap-section);
-  box-shadow: var(--shadow-near);
-}
-.nb-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
-.nb-dot.run { background: var(--ok); }
-.nb-dot.stop { background: var(--ink-38); }
-.nb-dot.paused { background: var(--warn); }
-.nb-text { font-weight: 600; color: var(--ink-85); font-size: 14px; }
-.nb-detail { color: var(--ink-60); font-size: 13px; }
-.nb-badge {
-  font-size: 12px; padding: 3px 12px; border-radius: var(--r-pill);
-  background: var(--accent-soft); color: var(--accent-text); font-weight: 600;
-  cursor: pointer; border: none;
-}
-.nb-badge:hover { background: rgba(0, 138, 255, 0.18); }
-
-/* 键值行 */
-.nb-kv { display: flex; justify-content: space-between; align-items: center;
-  padding: 8px 0; border-bottom: 1px solid var(--ink-05); }
-.nb-kv:last-child { border-bottom: none; }
-.nb-kv .k { color: var(--ink-60); font-size: 13px; }
-.nb-kv .v { color: var(--ink-85); font-size: 13px; font-weight: 600; }
-.nb-kv .v.acc { color: var(--accent-text); }
-
-/* 提示条（左侧细线） */
-.nb-note { border-left: 3px solid var(--ink-10); padding: 6px 12px;
-  font-size: 13px; color: var(--ink-60); margin: var(--gap-para) 0;
-  background: var(--ink-05); border-radius: 0 var(--r-inline) var(--r-inline) 0; }
-
-/* App 行（清单式） */
-.nb-app-row { border-radius: var(--r-card); overflow: hidden; }
-.nb-app-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-  padding: 12px 14px; background: var(--glass-94); border-radius: var(--r-inline);
-  border: 1px solid var(--glass-stroke); margin-bottom: 6px; transition: background var(--dur-fast); }
-.nb-app-head:hover { background: rgba(255,255,255,0.97); }
-.nb-app-name { font-weight: 600; color: var(--ink-85); font-size: 14px; }
-.nb-app-pkg { font-size: 12px; color: var(--ink-38); font-family: var(--mono); }
-.nb-task-list { padding: 4px 8px 10px 16px; }
-.nb-task-row { display: flex; align-items: center; gap: 10px; padding: 7px 10px;
-  border-radius: var(--r-inline); transition: background var(--dur-fast); position: relative; }
-.nb-task-row:hover { background: rgba(255,255,255,0.75); }
-.nb-task-row.dragging { opacity: 0.4; }
-.nb-task-row .nb-task-name { flex: 1; font-size: 13px; color: var(--ink-85); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nb-grip { color: var(--ink-38); cursor: grab; display: inline-flex; padding: 2px; opacity: 0.6; }
-.nb-task-row:hover .nb-grip { opacity: 1; }
-.nb-task-ops { display: flex; gap: 2px; }
-.nb-op { display: inline-flex; align-items: center; justify-content: center;
-  width: 26px; height: 26px; border-radius: 8px; border: none;
-  background: transparent; color: var(--ink-48); cursor: pointer; text-decoration: none;
-  transition: background var(--dur-fast), color var(--dur-fast); }
-.nb-op:hover { background: rgba(0,0,0,0.06); color: var(--ink-85); }
-.nb-op.danger:hover { background: var(--err-soft); color: var(--err); }
-.nb-run-btn { padding: 6px 14px; border-radius: var(--r-pill); border: none; cursor: pointer;
-  font-family: var(--font); font-size: 12px; font-weight: 600;
-  background: var(--accent); color: #fff; transition: all var(--dur-fast); }
-.nb-run-btn:hover:not(:disabled) { background: var(--accent-text); }
-.nb-run-btn:disabled { opacity: 0.5; cursor: default; }
-.nb-run-btn.running { background: var(--warn-soft); color: var(--ink-65); }
-
-/* 复选框 */
-.nb-chk { position: relative; display: inline-flex; cursor: pointer; flex: none; }
-.nb-chk input { position: absolute; opacity: 0; pointer-events: none; }
-.nb-chk .nb-box { width: 17px; height: 17px; border: 1.5px solid var(--ink-38); border-radius: 5px;
-  transition: all var(--dur-fast); display: inline-flex; align-items: center; justify-content: center; }
-.nb-chk input:checked + .nb-box { background: var(--accent); border-color: var(--accent); }
-.nb-chk input:checked + .nb-box::after { content: ""; width: 5px; height: 9px;
-  border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg) translate(-1px, -1px); }
-
-/* ---- 旧类名映射（JS 生成 DOM 使用旧类名，这里覆盖为新视觉） ---- */
-.chk { position: relative; display: inline-flex; cursor: pointer; flex: none; }
-.chk input { position: absolute; opacity: 0; pointer-events: none; }
-.chk .box { width: 17px; height: 17px; border: 1.5px solid var(--ink-38); border-radius: 5px;
-  transition: all var(--dur-fast); display: inline-flex; align-items: center; justify-content: center; }
-.chk input:checked + .box { background: var(--accent); border-color: var(--accent); }
-.chk input:checked + .box::after { content: ""; width: 5px; height: 9px;
-  border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg) translate(-1px, -1px); }
-.app-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-  padding: 12px 14px; background: var(--glass-94); border-radius: var(--r-inline);
-  border: 1px solid var(--glass-stroke); margin-bottom: 6px; transition: background var(--dur-fast); }
-.app-head:hover { background: rgba(255,255,255,0.97); }
-.caret-btn { border: none; background: transparent; color: var(--ink-48); cursor: pointer;
-  width: 28px; height: 28px; border-radius: 8px; display: inline-flex; align-items: center;
-  justify-content: center; transition: all var(--dur-fast); padding: 0; }
-.caret-btn:hover { background: rgba(0,0,0,0.06); color: var(--ink-85); }
-.caret-btn svg { transition: transform var(--dur-fast); }
-.app-row.open .caret-btn:not(.plus-btn) svg { transform: rotate(180deg); }
-.app-row:not(.open) .plus-btn { display: none; }
-.plus-btn:hover { color: var(--accent); }
-/* 展开区：grid 行高动画（收起即隐藏；修“展开后无法收起”） */
-.tasks-wrap { display: grid; grid-template-rows: 0fr;
-  transition: grid-template-rows var(--dur-fast) var(--ease-out); }
-.app-row.open .tasks-wrap { grid-template-rows: 1fr; }
-.tasks-inner { overflow: hidden; min-height: 0; }
-.task-list { padding: 4px 8px 10px 16px; display: flex; flex-direction: column; gap: 3px; }
-.app-id { min-width: 0; }
-.app-name { font-weight: 600; color: var(--ink-85); font-size: 14px; }
-.app-pkg { font-size: 12px; color: var(--ink-38); font-family: var(--mono); }
-.task-count { font-size: 12px; color: var(--ink-48); }
-.app-layer-hint { font-size: 12px; color: var(--ink-48); margin: var(--gap-para) 0;
-  padding: 8px 12px; background: var(--ink-05); border-radius: var(--r-inline);
-  border-left: 3px solid var(--accent); }
-.ops { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.task-ops { display: flex; gap: 2px; }
-.runfrom-text { padding: 3px 10px !important; font-size: 12px !important; white-space: nowrap; }
-.run-btn { padding: 6px 14px; border-radius: var(--r-pill); border: none; cursor: pointer;
-  font-family: var(--font); font-size: 12px; font-weight: 600;
-  background: var(--accent); color: #fff; transition: all var(--dur-fast); }
-.run-btn:hover:not(:disabled) { background: var(--accent-text); }
-.run-btn:disabled { opacity: 0.5; cursor: default; }
-.run-btn.running { background: var(--warn-soft); color: var(--ink-65); }
-.flow-link { text-decoration: none; }
-.app-run-btn { padding: 6px 14px; border-radius: var(--r-pill); border: none; cursor: pointer;
-  font-family: var(--font); font-size: 12px; font-weight: 600;
-  background: var(--accent); color: #fff; transition: all var(--dur-fast); }
-.app-run-btn:hover:not(:disabled) { background: var(--accent-text); }
-.app-run-btn:disabled { opacity: 0.5; cursor: default; }
-.app-run-btn.running { background: var(--warn-soft); color: var(--ink-65); }
-.app-del-btn { margin-left: 8px; order: 99; }             /* P2-2：删除永远在最右，防误点 */
-.follow-link { order: 90; }                                  /* P2-2：查看画布在删除之前 */
-.flow-link { order: 20; }                                    /* 76：图形化编排归位右侧控件组（原漏设 order 掉回 0） */
-.task-count { order: 5; margin-left: auto; }                 /* 76：右侧控件组整体右对齐（auto 吃掉中间空白） */
-.app-run-btn { order: 10; }
-.app-layer-note { font-size: 12px; color: var(--ink-48); margin: 6px 0; }
-.empty { color: var(--ink-48); font-size: 13px; text-align: center; padding: 16px; }
-.add-row { padding: 6px 9px 2px; display: flex; gap: 8px; align-items: center; }
-.add-input { border: 1px solid var(--ink-10); border-radius: var(--r-pill); padding: 6px 14px;
-  font-size: 13px; font-family: var(--font); color: var(--ink-85); background: var(--glass-82);
-  outline: none; flex: 1; }
-.add-input:focus { border-color: var(--accent); }
-.setting-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; cursor: pointer; }
-.hint { font-size: 12px; color: var(--ink-48); }
-.t { padding: 2px 0; opacity: 1; transition: opacity 0.5s; }
-.toast-wrap { position: fixed; top: 64px; left: 50%; transform: translateX(-50%);
-  z-index: 200; display: flex; flex-direction: column; gap: 6px; align-items: center; }
-.toast-wrap .t { background: var(--ink-85); color: #fff; padding: 10px 22px;
-  border-radius: var(--r-pill); font-size: 13px; box-shadow: var(--shadow-mid); max-width: 80vw; }
-.toast-wrap .t.err { background: var(--err); }
-.toast-wrap .t.ok { background: var(--ok); }
-.modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
-.modal-head h3 { font-size: 15px; color: var(--ink-85); }
-.icon-btn { border: none; background: transparent; color: var(--ink-48); cursor: pointer;
-  width: 28px; height: 28px; border-radius: 8px; display: inline-flex; align-items: center;
-  justify-content: center; }
-.icon-btn:hover { background: rgba(0,0,0,0.06); color: var(--ink-85); }
-.task-toolbar { display: flex; gap: 8px; align-items: center; padding: 6px 0; }
-.task-toolbar .hint { margin-left: auto; }
-.task-toolbar button { border: 1px solid var(--ink-10); background: transparent;
-  color: var(--ink-65); border-radius: 8px; padding: 4px 10px; font-size: 12px;
-  cursor: pointer; font-family: inherit; transition: background var(--dur-fast), color var(--dur-fast); }
-.task-toolbar button:hover { background: rgba(0,0,0,0.05); color: var(--ink-85); }
-/* 任务行（JS 生成旧类名 → 新视觉映射；迁移时丢失导致列表崩坏） */
-.task-row { display: flex; align-items: center; gap: 10px; padding: 7px 10px;
-  border-radius: var(--r-inline); position: relative;
-  transition: background var(--dur-fast), opacity var(--dur-fast); }
-.task-row:hover { background: rgba(255,255,255,0.75); }
-.task-row.dragging { opacity: 0.4; }
-.task-name { flex: 1; font-size: 13px; color: var(--ink-85); min-width: 0;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.grip { color: var(--ink-38); cursor: grab; display: inline-flex; padding: 2px;
-  opacity: 0.6; transition: opacity var(--dur-fast); }
-.task-row:hover .grip { opacity: 1; }
-.grip:active { cursor: grabbing; }
-.task-hint { color: var(--ink-48); font-size: 13px; padding: 6px 9px; }
-.task-hint.err { color: var(--err); }
-.op { display: inline-flex; align-items: center; justify-content: center;
-  width: 26px; height: 26px; border-radius: 8px; border: none;
-  background: transparent; color: var(--ink-48); cursor: pointer; text-decoration: none;
-  transition: background var(--dur-fast), color var(--dur-fast); }
-.op:hover { background: rgba(0,0,0,0.06); color: var(--ink-85); }
-.op.danger:hover { background: var(--err-soft); color: var(--err); }
-.kv { display: flex; justify-content: space-between; align-items: center;
-  padding: 8px 0; border-bottom: 1px solid var(--ink-05); }
-.kv:last-child { border-bottom: none; }
-.kv .k { color: var(--ink-60); font-size: 13px; }
-.kv .v { color: var(--ink-85); font-size: 13px; font-weight: 600; }
-.kv .v.acc { color: var(--accent-text); }
-.acc { color: var(--accent-text); }
-.mumu-grid { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
-.mumu-main { display: flex; align-items: center; gap: 10px; }
-.mumu-sub { display: flex; gap: 14px; flex: 1; min-width: 200px; }
-.mumu-ops { display: flex; gap: 6px; }
-.mumu-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
-.mumu-state { font-weight: 600; color: var(--ink-85); font-size: 14px; }
-.mumu-detail { font-size: 12px; color: var(--ink-48); }
-.sd { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; background: var(--ink-38); }
-.btn.sm { padding: 5px 13px; font-size: 12px; }
-.tabbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
-.log-filter { display: flex; gap: 8px; margin-left: auto; align-items: center; }
-.log-filter input[type="search"] { border: 1px solid var(--ink-10); border-radius: var(--r-pill);
-  padding: 5px 12px; font-size: 13px; font-family: var(--font); color: var(--ink-85);
-  background: var(--glass-82); outline: none; width: 160px; }
-.log-filter input[type="search"]:focus { border-color: var(--accent); }
-.log-filter label { font-size: 12px; color: var(--ink-60); display: flex; align-items: center; gap: 4px; cursor: pointer; }
-.log-pause-hint { margin-left: auto; color: var(--warn); font-size: 12px; }
-.logbox { background: rgba(255,255,255,0.65); border: 1px solid var(--glass-stroke);
-  border-radius: var(--r-inline); padding: 12px; font-family: var(--mono);
-  font-size: 12px; line-height: 1.7; max-height: 320px; overflow-y: auto;
-  scrollbar-width: thin; scrollbar-color: var(--ink-10) transparent; }
-.logbox .ll { padding: 1px 0; word-break: break-all; color: var(--ink-65); }
-.logbox .ll-t { color: var(--ink-48); margin-right: 8px; }
-.logbox .ll-lv { display: inline-block; min-width: 52px; margin-right: 8px; font-weight: 600; }
-.logbox .ll-lv.info { color: var(--ok); }
-.logbox .ll-lv.warning { color: var(--ink-65); }
-.logbox .ll-lv.error, .logbox .ll-lv.critical { color: var(--err); }
-.logbox .ll-cur { background: var(--accent-soft); border-radius: 4px; }
-.printbox { min-height: 120px; }
-.app-box { border-radius: var(--r-card); }
-
-/* ---- 兼容层 v2（74 轮）：JS 生成 DOM 的类名全部映射为 Today 视觉 ---- */
-/* 状态点（JS 动态设置 className = "dot run|stop"，并可能内联黄点） */
-.dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--ink-38); }
-.dot.run { background: var(--ok); }
-.dot.stop { background: var(--ink-38); }
-.dot.paused { background: var(--warn); }
-
-/* 日志级别（JS 生成 ll-lv lv-info / lv-warning / lv-error / lv-critical） */
-.ll-src { color: var(--ink-38); margin-right: 8px; font-size: 12px; }
-.lv-info { color: var(--ok) !important; }
-.lv-warning { color: var(--ink-65) !important; }
-.lv-error, .lv-critical { color: var(--err) !important; }
-
-/* 基础按钮（.btn + 变体）——缺失会导致文字竖排破损 */
-.btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  border: 1px solid transparent; border-radius: var(--r-pill);
-  font-family: var(--font); font-size: 13px; font-weight: 600;
-  padding: 8px 16px; cursor: pointer; text-decoration: none;
-  transition: transform var(--dur-fast) var(--ease-out), background var(--dur-fast), box-shadow var(--dur-fast);
-  white-space: nowrap;
-}
-.btn:active { transform: scale(0.98); }
-.btn:disabled { opacity: 0.4; cursor: default; }
-.btn.primary { background: var(--accent); color: #fff; }
-.btn.primary:hover:not(:disabled) { background: var(--accent-text); }
-.btn.ghost { background: var(--glass-82); color: var(--ink-65); border-color: var(--glass-stroke); }
-.btn.ghost:hover:not(:disabled) { background: var(--glass-94); color: var(--ink-85); }
-.btn.danger { background: transparent; color: var(--err); border-color: rgba(229, 72, 77, 0.3); }
-.btn.danger:hover:not(:disabled) { background: var(--err-soft); }
-.btn.sm { padding: 5px 13px; font-size: 12px; }
-/* 77：App 行次级操作弱化——常态无描边灰字，hover 才显色（危险色只在交互时出现）
-   注：选择器需写足 .btn.ghost.xxx 才能压过 .btn.ghost:hover:not(:disabled) 的优先级 */
-.app-head .btn.ghost.flow-link, .app-head .btn.ghost.app-del-btn {
-  background: transparent; border-color: transparent; color: var(--ink-48);
-  padding: 5px 9px; font-weight: 500; }
-.app-head .btn.ghost.flow-link:hover, .app-head .btn.ghost.app-del-btn:hover {
-  background: rgba(0, 0, 0, 0.06); }
-.app-head .btn.ghost.flow-link:hover { color: var(--ink-85); }
-.app-head .btn.ghost.app-del-btn:hover { background: var(--err-soft); color: var(--err); }
-.warn-btn { background: var(--warn-soft) !important; color: var(--ink-65) !important; border-color: var(--warn) !important; }
-.tbtn { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--glass-stroke);
-  background: var(--glass-82); color: var(--ink-65); border-radius: var(--r-pill);
-  padding: 5px 12px; font-size: 12px; font-family: var(--font); cursor: pointer; }
-
-/* 跟随链接（「查看画布」）——缺失会竖排 */
-/* 77：弱化——常态灰字无框（不再用蓝虚线+蓝底+蓝字三重强调），hover 才出蓝色 */
-.follow-link { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px;
-  font-size: 12px; color: var(--ink-48); cursor: pointer; white-space: nowrap;
-  text-decoration: none; padding: 5px 9px; border: none; border-color: transparent;
-  border-radius: var(--r-pill); background: transparent; width: auto; height: auto;
-  font-weight: 500; transition: background var(--dur-fast), color var(--dur-fast); }
-.follow-link:hover { background: rgba(0, 0, 0, 0.06); color: var(--accent-text); }
-
-/* tab（JS 依赖 .tab + .on） */
-.tab { padding: 5px 14px; border-radius: var(--r-pill); font-size: 13px; cursor: pointer;
-  color: var(--ink-48); transition: all var(--dur-fast); border: none; background: transparent;
-  font-family: var(--font); }
-.tab.on { background: var(--accent-soft); color: var(--accent-text); font-weight: 700;
-  box-shadow: inset 0 0 0 1px rgba(0, 138, 255, 0.35); }
-.tab:not(.on):hover { background: var(--ink-05); color: var(--ink-85); }
-
-/* 任务行状态（74b：:has() 纯 CSS 区分停用任务，JS 零改动） */
-.task-row:has(input[type=checkbox]:not(:checked)) .task-name { color: var(--ink-48); }
-.task-row:has(input[type=checkbox]:not(:checked)) { background: rgba(0,0,0,0.015); }
-.task-row:has(input[type=checkbox]:not(:checked)) .grip { opacity: 0.3; }
-/* 任务行状态 */
-.task-row.paused { opacity: 0.55; }
-.task-row.paused .task-name { color: var(--ink-48); }
-.task-row.dragging { opacity: 0.4; }
-.rename-input { border: 1px solid var(--accent); border-radius: 8px; padding: 4px 8px;
-  font-size: 13px; font-family: var(--font); color: var(--ink-85); background: #fff; outline: none; flex: 1; }
-
-/* 待手动处理列表 */
-.fail-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0;
-  border-bottom: 1px solid var(--ink-05); }
-.fail-row:last-child { border-bottom: none; }
-.fmain { flex: 1; min-width: 0; }
-.fmain .ft { font-size: 13px; color: var(--ink-85); font-weight: 600; }
-.fr { font-size: 12px; color: var(--ink-48); }
-.ftag { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: var(--r-pill);
-  background: var(--ink-05); color: var(--ink-60); margin: 2px 4px 0 0; }
-.fops { display: flex; gap: 6px; flex: none; }
-.hint-inline { color: var(--ink-60); font-size: 12px; }
-
-/* 扫描应用弹窗条目 */
-.scan-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px;
-  border-radius: var(--r-inline); transition: background var(--dur-fast); }
-.scan-item:hover { background: rgba(255,255,255,0.85); }
-.scan-item input { flex: none; }
-.na { color: var(--ink-38); }
-.off { color: var(--ink-48); }
-
-/* 拖拽指示线 */
-.drop-line { position: fixed; height: 0; border-top: 2.5px solid var(--accent);
-  pointer-events: none; z-index: 80; display: none;
-  box-shadow: 0 0 0 1px rgba(255,255,255,0.55); }
-.drop-line::before, .drop-line::after { content: ""; position: absolute; top: -4.5px;
-  border: 5.5px solid transparent; }
-.drop-line::before { left: -2px; border-left: 8px solid var(--accent); }
-.drop-line::after { right: -2px; border-right: 8px solid var(--accent); }
-
-/* 状态徽标 */
-.nb-state-badge { display: inline-flex; align-items: center; gap: 5px;
-  font-size: 12px; padding: 3px 10px; border-radius: var(--r-pill); font-weight: 600; }
-.nb-state-badge.ok { background: var(--ok-soft); color: var(--ok); }
-.nb-state-badge.warn { background: var(--warn-soft); color: var(--ink-65); }
-.nb-state-badge.err { background: var(--err-soft); color: var(--err); }
-
-/* 日志区 */
-.nb-logbox { background: rgba(255,255,255,0.65); border: 1px solid var(--glass-stroke);
-  border-radius: var(--r-inline); padding: 12px; font-family: var(--mono);
-  font-size: 12px; line-height: 1.7; max-height: 320px; overflow-y: auto;
-  scrollbar-width: thin; scrollbar-color: var(--ink-10) transparent; }
-.nb-logbox .ll { padding: 1px 0; word-break: break-all; color: var(--ink-65); }
-.nb-logbox .ll-t { color: var(--ink-48); margin-right: 8px; }
-.nb-logbox .ll-lv { display: inline-block; min-width: 52px; margin-right: 8px; font-weight: 600; }
-.nb-logbox .ll-lv.info { color: var(--ok); }
-.nb-logbox .ll-lv.warning { color: var(--ink-65); }
-.nb-logbox .ll-lv.error, .nb-logbox .ll-lv.critical { color: var(--err); }
-.nb-logbox .ll-cur { background: var(--accent-soft); border-radius: 4px; }
-.nb-tabbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
-.nb-tab { padding: 5px 14px; border-radius: var(--r-pill); font-size: 13px;
-  cursor: pointer; color: var(--ink-48); transition: all var(--dur-fast); border: none; background: transparent;
-  font-family: var(--font); }
-.nb-tab.on { background: var(--accent); color: #fff; font-weight: 600; }
-.nb-tab:not(.on):hover { background: var(--ink-05); color: var(--ink-85); }
-.nb-filter { display: flex; gap: 8px; margin-left: auto; align-items: center; }
-.nb-filter input[type="search"] { border: 1px solid var(--ink-10); border-radius: var(--r-pill);
-  padding: 5px 12px; font-size: 13px; font-family: var(--font); color: var(--ink-85);
-  background: var(--glass-82); outline: none; width: 160px; }
-.nb-filter input[type="search"]:focus { border-color: var(--accent); }
-.nb-filter label { font-size: 12px; color: var(--ink-60); display: flex; align-items: center; gap: 4px; cursor: pointer; }
-.nb-task-badge { display: inline-flex; font-size: 12px; padding: 3px 10px; border-radius: var(--r-pill);
-  background: rgba(139, 92, 246, 0.10); border: 1px solid rgba(139, 92, 246, 0.45);
-  color: var(--violet); font-weight: 600; }
-.nb-task-badge.paused { background: var(--warn-soft); border-color: var(--warn); color: var(--ink-65); }
-
-/* MuMu 区 */
-.nb-mumu-grid { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
-.nb-mumu-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
-.nb-mumu-state { font-weight: 600; color: var(--ink-85); font-size: 14px; }
-.nb-mumu-detail { font-size: 12px; color: var(--ink-48); }
-
-/* 提示 */
-.nb-toast { position: fixed; top: 64px; left: 50%; transform: translateX(-50%);
-  background: var(--ink-85); color: #fff; padding: 10px 22px; border-radius: var(--r-pill);
-  font-size: 13px; z-index: 200; display: none; box-shadow: var(--shadow-mid); max-width: 80vw; }
-.nb-toast.ok { background: var(--ok); }
-.nb-toast.err { background: var(--err); }
-.nb-toast .t { padding: 2px 0; opacity: 1; transition: opacity 0.5s; }
-.nb-toast .t.ok { }
-.nb-toast .t.err { }
-
-/* 模态 */
-.nb-modal { position: fixed; inset: 0; z-index: 100; display: none;
-  align-items: center; justify-content: center; }
-.nb-modal.open { display: flex; }
-.nb-modal-mask { position: absolute; inset: 0; background: rgba(0,0,0,0.35); }
-.nb-modal-box { position: relative; background: var(--glass-94); backdrop-filter: blur(10px);
-  border-radius: var(--r-panel); padding: var(--pad-panel); width: min(480px, 92vw);
-  box-shadow: var(--shadow-mid); }
-
-/* 响应式三档 */
-@media (max-width: 900px) {
-  .nb-wrap { padding: 0 22px 48px; }
-  .nb-top { top: 10px; margin: 12px 0 28px; padding: 10px 16px; }
-  :root { --pad-panel: 22px; --gap-section: 36px; }
-}
-@media (max-width: 600px) {
-  /* 触控目标保底（原 26/28px 过小） */
-  .op { width: 34px; height: 34px; }
-  .caret-btn { width: 34px; height: 34px; }
-  .chk .box { width: 20px; height: 20px; }
-  .task-row { padding: 9px 10px; }
-  .nb-wrap { padding: 0 16px 40px; }
-  .nb-top { top: 8px; margin: 10px 0 26px; padding: 10px 14px; }
-  :root { --pad-panel: 16px; --gap-section: 30px; --r-card: 16px; }
-  .nb-top .nb-links { width: 100%; justify-content: flex-start; }
-  .nb-linkgroup { display: flex; gap: 6px; flex-wrap: nowrap; }        /* P2-6：组内不拆行 */
-  .nb-filter { margin-left: 0; width: 100%; }
-  .nb-filter input[type="search"] { width: 100%; }
-  .nb-mumu-grid { flex-direction: column; align-items: flex-start; }
-  .nb-run-controls { flex-wrap: wrap; }                               /* P2-6：窄屏可整组换行 */
-  .nb-heavy .nb-heavy-value { font-size: 20px; }
-}
 </style>
 </head>
-<body>
-<script>
-/* 尽早应用动画偏好，避免入场动画闪烁 */
-try { if (localStorage.getItem("autofw_anim_enabled") === "0") document.documentElement.classList.add("no-anim"); } catch (e) {}
-</script>
-
-<div class="orb orb-warm"></div>
-<div class="orb orb-cool"></div>
-
-<div class="nb-wrap">
-<div class="nb-top nb-block">
-  <div class="nb-brand">autofw<small>控制台</small></div>
-  <div class="nb-links">
-    <span class="nb-linkgroup nb-nav-links">
-      <a class="nb-btn nb-btn-ghost" href="/pipeline_editor.html" target="_blank" rel="noopener">流水线编排</a>
-      <a class="nb-btn nb-btn-ghost" href="/ocr.html" target="_blank" rel="noopener" title="识别调试工具：截图文字识别 / 模板排查">OCR 调试</a>
-      <a class="nb-btn nb-btn-ghost" href="/index.html" target="_blank" rel="noopener" title="回到经典界面">经典界面</a>
-      <button id="btnSettings" class="nb-btn nb-btn-ghost" type="button" title="设置">设置</button>
-    </span>
-    <span class="nb-linkgroup nb-run-controls">
-      <button id="btnMumuStartTop" class="nb-btn nb-btn-ghost" type="button" title="启动 MuMu 模拟器（先起模拟器，再跑流水线）">启动模拟器</button>
-      <button id="btnStart" class="nb-btn nb-btn-primary" type="button" title="按流水线编排顺序执行步骤">▶ 启动流水线</button>
-      <button id="btnPause" class="nb-btn nb-btn-ghost" type="button" title="暂停/继续面板内运行"><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><rect x="4" y="3.5" width="3" height="9" rx="1" fill="currentColor"/><rect x="9" y="3.5" width="3" height="9" rx="1" fill="currentColor"/></svg>暂停</button>
-      <button id="btnStop" class="nb-btn nb-btn-danger" type="button" title="停止流水线或批量执行"><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1.6" fill="currentColor"/></svg>停止</button>
-    </span>
-  </div>
-</div>
-
-<div class="nb-status nb-block">
-  <span class="dot stop" id="dot"></span>
-  <span class="nb-text" id="stateText">连接中…</span>
-  <span class="nb-detail" id="stateDetail"></span>
-  <span class="nb-badge" id="runAllBadge" hidden></span>
-  <button id="btnRefreshStatus" class="nb-btn nb-btn-ghost" type="button" title="立即刷新" style="margin-left:auto">刷新</button>
-</div>
-
-<div class="nb-card nb-block">
-  <h3>当前运行</h3>
-  <div class="nb-run-title" id="heavyTask">—</div>
-  <div class="nb-run-idle" id="heavyIdle">空闲——点「启动流水线」后在此查看进度</div>
-  <div class="nb-kv"><span class="k">当前节点</span><span class="v" id="liveNode">—</span></div>
-  <div class="nb-kv"><span class="k">进度</span><span class="v" id="runProgress">—</span></div>
-  <div class="nb-kv"><span class="k">已运行</span><span class="v" id="heavyElapsed">—</span></div>
-  <button id="btnGoLive" class="nb-btn nb-btn-ghost" type="button" hidden
-    title="在新窗口打开该任务的画布，并自动定位/跟随运行中的节点" style="margin-top:10px">⤢ 跳转到运行中任务的画布</button>
-</div>
-
-<div class="nb-card nb-block">
-  <h3>待手动处理 <span style="color:var(--err);font-size:12px" id="failCount"></span><button class="nb-btn nb-btn-ghost" id="btnFailHistory" type="button" title="显示已处理/已忽略的历史记录" style="margin-left:8px;padding:4px 12px">显示历史</button><button class="nb-btn nb-btn-ghost" id="btnClearFail" type="button" title="归档并清空全部记录（含已处理/已忽略历史，审计保存到 failures_archive.json）" style="margin-left:8px;padding:4px 12px">清理信息</button></h3>
-  <div id="failures"><span class="nb-sub">加载中…</span></div>
-</div>
-
-<div class="nb-card nb-block">
-  <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:var(--gap-para)">
-    <h3 style="margin-bottom:0">已配置自动化 App</h3>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-      <span class="nb-sub" id="appCount"></span>
-      <button class="nb-btn nb-btn-ghost" id="btnScanApps" type="button" title="扫描 MuMu 模拟器中已安装的应用">扫描设备应用</button>
-      <a class="nb-btn nb-btn-ghost" href="/pipeline_editor.html" target="_blank" rel="noopener">打开编排面板</a>
+<body data-pane="apps">
+<header>
+  <nav class="wrap row" aria-label="主导航">
+    <a class="brand row" href="/" aria-label="autofw 首页">
+      <svg viewBox="0 0 34 34" width="33" height="33" aria-hidden="true">
+        <rect width="34" height="34" rx="9" fill="#2563eb"/>
+        <path fill="white" d="M6 25 15 8h4l9 17h-6l-5-10-5 10z"/>
+        <path fill="#91d9ff" d="m14 25 3-6 3 6z"/>
+      </svg>autofw
+    </a>
+    <div class="navlinks row" id="navlinks">
+      <a href="/" aria-current="page"><i data-i="grid"></i>控制台</a>
+      <a href="/pipeline_editor.html" target="_blank" rel="noopener"><i data-i="flow"></i>流水线编排</a>
+      <a href="/ocr.html" target="_blank" rel="noopener"><i data-i="scan"></i>OCR 调试</a>
     </div>
-  </div>
-  <div class="nb-note">App 勾选 = 启动流水线时是否包含该 App；任务勾选 =「运行自动化」时是否执行。</div>
-  <div class="nb-app-row" id="appList"></div>
-  <div class="nb-sub" id="appEmpty" hidden style="text-align:center;padding:20px">尚未配置自动化 App — 在「流水线编排」中添加后，可在此处管理每个 App 的子任务。</div>
-</div>
+    <div class="spacer"></div>
+    <a class="classic btn" href="/index.html" target="_blank" rel="noopener">经典界面<i data-i="open"></i></a>
+    <button class="icon" id="btnSettings" title="设置" aria-label="设置"><i data-i="settings"></i></button>
+    <button class="icon" id="navToggle" aria-controls="navlinks" aria-expanded="false" aria-label="导航菜单"><i data-i="menu"></i></button>
+  </nav>
+</header>
 
-<div class="nb-card nb-block">
-  <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:var(--gap-para)">
-    <h3 style="margin-bottom:0">MuMu 模拟器状态</h3>
-    <button id="btnRefreshMumu" class="nb-btn nb-btn-ghost">刷新状态</button>
+<main class="wrap">
+  <div class="row heading">
+    <h1>自动化控制台</h1>
+    <span class="spacer"></span>
+    <span class="status" id="service" role="status">连接中</span>
+    <span id="updated"></span>
+    <button class="icon" id="btnRefreshStatus" title="刷新全部状态" aria-label="刷新全部状态"><i data-i="refresh"></i></button>
   </div>
-  <div class="nb-mumu-grid">
-    <div style="display:flex;align-items:center;gap:10px">
-      <span class="nb-mumu-dot" id="mumuDot" style="background:var(--ink-38)"></span>
-      <div>
-        <div class="nb-mumu-state" id="mumuState">检测中…</div>
-        <div class="nb-mumu-detail" id="mumuDetail"></div>
+
+  <section id="run" class="panel" aria-label="运行控制">
+    <svg class="circuit" viewBox="0 0 540 150" aria-hidden="true">
+      <defs>
+        <pattern width="14" height="14" patternUnits="userSpaceOnUse" id="dots"><circle cx="7" cy="7" r="1" fill="currentColor" opacity=".25"/></pattern>
+        <linearGradient id="tile" x2="0" y2="1"><stop stop-color="#77afff"/><stop offset="1" stop-color="#2863ea"/></linearGradient>
+        <g id="chip"><path d="M-49 0v9q0 5 5 8l36 19q8 4 16 0l36-19q5-3 5-8V0" fill="currentColor" opacity=".34"/>
+          <path d="M-45 -6 -8 -26Q0 -30 8 -26L45 -6Q53 0 45 6L8 26Q0 30 -8 26L-45 6Q-53 0 -45 -6" stroke="white" stroke-width="1.4"/></g>
+      </defs>
+      <rect width="540" height="150" fill="url(#dots)"/>
+      <g stroke="currentColor" stroke-width="1.35" fill="none" opacity=".52">
+        <path d="M-10 51h105l40 23h102m-175 65 66-38h60l49-27m55-3h86l35-21h129M167 6l51 30h79l62 36m-84 3 66 40h79l57 32"/>
+        <path stroke-dasharray="4 4" d="M0 87h90l87-51h42m59 39h137l50 30h70M124 165l100-60h84l44-27"/>
+        <g fill="var(--card)" stroke-width="2"><circle cx="95" cy="51" r="4"/><circle cx="188" cy="101" r="4"/><circle cx="378" cy="71" r="4"/><circle cx="420" cy="115" r="4"/></g>
+      </g>
+      <use href="#chip" x="264" y="94" fill="#aecfff"/>
+      <use href="#chip" x="264" y="75" fill="#88b5ff"/>
+      <use href="#chip" x="264" y="56" fill="url(#tile)"/>
+      <path d="m252 47 28 9-28 9z" fill="white"/>
+    </svg>
+    <div class="run-main row">
+      <div class="run-info">
+        <div class="row"><span class="pill status" id="stateText">检测中</span><span id="mode"></span></div>
+        <h2 id="heavyTask">正在获取运行状态</h2>
+        <div class="row subline"><span id="stateDetail"></span>
+          <a id="btnGoLive" hidden target="_blank" rel="noopener">查看画布 <i data-i="open"></i></a>
+          <button id="viewError" class="link" hidden>查看运行日志</button>
+        </div>
+      </div>
+      <div id="controls" class="row">
+        <span class="mini-title" id="miniTitle"></span>
+        <button class="primary" id="btnStart" disabled><i data-i="play"></i>启动流水线</button>
+        <button id="btnPause" hidden>暂停</button>
+        <button class="danger" id="btnStop" hidden><i data-i="stop"></i>停止</button>
+        <button id="retry" hidden><i data-i="refresh"></i>重新连接</button>
       </div>
     </div>
-    <div class="nb-kv" style="flex:1;min-width:180px"><span class="k">Android</span><span class="v"><i class="sd" id="mumuAndroidDot" style="display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;background:var(--ink-38)"></i><span id="mumuAndroid">—</span></span></div>
-    <div class="nb-kv" style="flex:1;min-width:180px"><span class="k">ADB</span><span class="v"><i class="sd" id="mumuAdbDot" style="display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;background:var(--ink-38)"></i><span id="mumuAdb">—</span></span></div>
-    <div style="display:flex;gap:6px">
-      <button id="btnMumuStop" class="nb-btn nb-btn-danger">关闭</button>
-      <button id="btnMumuAdb" class="nb-btn nb-btn-ghost" title="模拟器在跑但 adb 失联时，一键重连 ADB">连接 adb</button>
+    <div id="metrics" hidden>
+      <progress id="progress" aria-label="运行进度" hidden></progress>
+      <div class="row"><span id="runProgress"></span><span class="spacer"></span><i data-i="clock"></i>已运行 <time id="heavyElapsed"></time></div>
     </div>
+  </section>
+
+  <div class="workspace">
+    <div id="panes" class="row" role="group" aria-label="切换工作区">
+      <button data-view="apps" aria-pressed="true">应用与任务</button>
+      <button data-view="issues" aria-pressed="false">待处理 <span id="pending"></span></button>
+      <button data-view="logs" aria-pressed="false">运行日志</button>
+    </div>
+    <section class="panel" id="apps">
+      <div class="row section-head">
+        <h2><i data-i="grid"></i>应用与任务</h2><span class="count" id="appCount"></span>
+        <span class="spacer"></span>
+        <button class="soft" id="btnScanApps"><i data-i="scan"></i>扫描设备应用</button>
+      </div>
+      <div class="row filters">
+        <label class="search"><i data-i="search"></i><input type="search" id="appSearch" placeholder="搜索应用、包名或任务" aria-label="搜索应用、包名或任务"></label>
+        <select id="scope" aria-label="按流水线启用状态筛选"><option value="all">全部应用</option><option value="on">已启用</option><option value="off">已停用</option></select>
+      </div>
+      <div id="appMessage" role="status" hidden></div>
+      <div class="columns" id="columns" hidden><span>纳入流水线</span><span>应用名称</span><span>已启用任务</span><span>操作</span></div>
+      <div id="appList"></div>
+      <div id="appEmpty" class="placeholder" hidden>
+        <div class="empty-art"><i data-i="layers"></i><i data-i="plus"></i></div>
+        <h3>添加第一个应用</h3>
+        <p>连接模拟器后扫描设备，或前往流水线编排添加应用。</p>
+        <a class="btn" href="/pipeline_editor.html" target="_blank" rel="noopener">打开流水线编排<i data-i="open"></i></a>
+      </div>
+      <div id="noResults" class="placeholder" hidden>未找到匹配的应用或任务<button class="link" id="resetFilter">清除筛选</button></div>
+    </section>
+
+    <section class="panel side" id="device">
+      <div class="row"><h2><i data-i="phone"></i>模拟器状态</h2><span class="spacer"></span>
+        <button class="icon" id="btnRefreshMumu" title="刷新设备" aria-label="刷新设备"><i data-i="refresh"></i></button>
+      </div>
+      <dl>
+        <div><dt>MuMu 12</dt><dd class="status" id="mumuState">检测中</dd></div>
+        <div><dt>Android</dt><dd class="status" id="mumuAndroid">未知</dd></div>
+        <div><dt>ADB</dt><dd class="status" id="mumuAdb">未知</dd></div>
+      </dl>
+      <div class="row device-buttons">
+        <button id="btnMumuStartTop" disabled><i data-i="power"></i>启动模拟器</button>
+        <button id="btnMumuAdb" hidden><i data-i="link"></i>连接 ADB</button>
+        <button id="btnMumuStop" class="danger" hidden>关闭模拟器</button>
+      </div>
+    </section>
+
+    <section class="panel side" id="issues">
+      <div class="row">
+        <h2><i data-i="flag"></i>待手动处理</h2><span id="failCount" class="count"></span>
+        <span class="spacer"></span>
+        <button class="link" id="btnFailHistory"><i data-i="history"></i>历史记录</button>
+      </div>
+      <div id="failures">加载中…</div>
+    </section>
+    <section id="logs" class="panel">
+      <div class="row log-head">
+        <h2><i data-i="terminal"></i>运行日志</h2>
+        <button class="tab" data-tab="print" aria-pressed="true">打印输出</button>
+        <button class="tab" data-tab="app" aria-pressed="false" title="app.log">系统日志</button>
+        <span class="spacer"></span>
+        <div class="row log-filters">
+          <label class="search"><i data-i="search"></i><input id="logFilterQ" type="search" placeholder="过滤日志" aria-label="过滤日志"></label>
+          <label><input id="logFilterErr" type="checkbox">只看错误</label>
+          <label><input id="autoFollow" type="checkbox" checked>自动跟随</label>
+        </div>
+        <button class="icon" id="copyLog" title="复制筛选后的日志" aria-label="复制筛选后的日志"><i data-i="copy"></i></button>
+        <button class="icon" id="zoomLog" title="最大化" aria-label="最大化日志"><i data-i="expand"></i></button>
+        <button class="icon" id="foldLog" title="折叠" aria-label="折叠日志" aria-expanded="true"><i data-i="down"></i></button>
+      </div>
+      <div class="log-body">
+        <div class="row" id="logHint"><span id="curTaskBadge"></span><span id="logPauseHint" hidden>选中文本，已暂停刷新</span></div>
+        <div id="log" tabindex="0" aria-label="日志内容"></div>
+        <button id="newLog" hidden>查看最新日志 ↓</button>
+        <div id="resize" role="separator" aria-label="拖动或用方向键调整日志高度" tabindex="0" aria-valuemin="120" aria-valuemax="800"></div>
+      </div>
+    </section>
   </div>
-</div>
-
-<div class="nb-card nb-block">
-  <h3>运行日志</h3>
-  <div class="nb-tabbar">
-    <button class="tab on" data-tab="print">打印输出</button>
-    <button class="tab" data-tab="app">运行日志 app.log</button>
-    <div class="nb-filter">
-      <input type="search" id="logFilterQ" placeholder="过滤关键字…" aria-label="日志关键字过滤" />
-      <label title="仅显示 ERROR/CRITICAL"><input type="checkbox" id="logFilterErr" /> 只看错误</label>
-    </div>
-    <span class="nb-sub" id="logPauseHint" hidden>⏸ 已暂停刷新（选中文本）</span>
-    <span class="nb-task-badge" id="curTaskBadge" hidden title="日志对应的当前运行子任务"></span>
-  </div>
-  <div class="nb-logbox logbox" id="log"></div>
-</div>
-
-<div style="text-align:center;padding:20px 0 10px" class="nb-sub">autofw · 新版控制台 · 状态每 3 秒刷新</div>
-</div>
-
-<!-- 设置弹窗 -->
-<div class="nb-modal" id="settingsModal">
-  <div class="nb-modal-mask" id="nbModalMask"></div>
-  <div class="nb-modal-box">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
-      <h3 style="font-size:15px;color:var(--ink-85)">设置</h3>
-      <button class="nb-btn nb-btn-ghost" id="btnCloseSettings" title="关闭">关闭</button>
-    </div>
-    <div id="settingsBody">
-      <label class="nb-chk" style="gap:8px;font-size:13px;color:var(--ink-85);cursor:pointer">
-        <input type="checkbox" id="chkAnim" checked>
-        <span class="nb-box"></span>
-        <span>启用界面动画</span>
-      </label>
-      <p style="font-size:12px;color:var(--ink-48);margin-top:10px">关闭后禁用所有过渡与加载动画（选择保存在本地，刷新页面后仍生效）。</p>
-    </div>
-  </div>
-</div>
-
-<div class="nb-toast" id="toast"></div>
-
+</main>
+<dialog id="history" aria-labelledby="historyTitle">
+  <div class="row"><h2 id="historyTitle">处理记录</h2><span class="spacer"></span>
+    <button class="icon" data-close aria-label="关闭"><i data-i="close"></i></button></div>
+  <div id="records"></div>
+  <details><summary>更多操作</summary><button class="danger" id="btnClearFail">归档并清空全部记录</button></details>
+</dialog>
+<dialog id="settingsModal" aria-labelledby="settingsTitle">
+  <div class="row"><h2 id="settingsTitle">控制台设置</h2><span class="spacer"></span>
+    <button class="icon" data-close aria-label="关闭"><i data-i="close"></i></button></div>
+  <label>界面主题<select id="theme"><option value="light">浅色</option><option value="dark">深色</option><option value="auto">跟随系统</option></select></label>
+  <label>布局密度<select id="density"><option value="normal">标准</option><option value="compact">紧凑</option></select></label>
+  <label>日志高度（像素）<input id="height" type="number" min="120" max="800"></label>
+  <label>自动跟随日志<input id="follow" type="checkbox"></label>
+  <label>记住展开的应用<input id="remember" type="checkbox"></label>
+  <label>启用界面动画<input id="chkAnim" type="checkbox"></label>
+</dialog>
+<dialog id="scan" aria-labelledby="scanTitle">
+  <div class="row"><h2 id="scanTitle">扫描设备应用</h2><span class="spacer"></span><button class="icon" data-close aria-label="关闭"><i data-i="close"></i></button></div>
+  <input id="scanSearch" type="search" placeholder="搜索名称或包名" aria-label="搜索设备应用">
+  <div id="scanList"></div>
+  <div class="row"><button id="scanAddBtn" class="primary">添加选中</button><button data-close>取消</button></div>
+</dialog>
+<div id="toast" role="status"></div>
 <script>
-/* ================= 工具 ================= */
-let curTab = "print";
-const $ = (id) => document.getElementById(id);
-
-function esc(s) {
-  return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => (
-    { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
-  ));
+"use strict";
+const $ = id => document.getElementById(id);
+const all = (selector, root = document) => [...root.querySelectorAll(selector)];
+const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({
+  "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
+})[c]);
+const encode = encodeURIComponent;
+const paths = {
+  grid:"M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+  flow:"M3 3h7v6H3zM14 15h7v6h-7zM6 9v7q0 2 2 2h6m-1-4 4 4-4 4",
+  scan:"M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5M2 12h20M8 8h8M8 16h5",
+  open:"M13 4h7v7m0-7L10 14m-1-9H4v15h15v-5",
+  settings:"M10 3h4l.6 2.3 2 .9 2.2-1.1 2.1 3.6-1.8 1.7v3.2l1.8 1.7-2.1 3.6-2.2-1.1-2 .9L14 21h-4l-.6-2.3-2-.9-2.2 1.1-2.1-3.6 1.8-1.7v-3.2L3.1 8.7l2.1-3.6 2.2 1.1 2-.9zM15.3 12a3.3 3.3 0 1 0-6.6 0 3.3 3.3 0 1 0 6.6 0",
+  menu:"M3 5h18M3 12h18M3 19h18",
+  refresh:"M20 10a8 8 0 0 0-14-3L3 10m0-6v6h6M4 14a8 8 0 0 0 14 3l3-3m0 6v-6h-6",
+  play:"M6 4v16l14-8z", stop:"M5 5h14v14H5z", pause:"M6 5h4v14H6zM14 5h4v14h-4z",
+  clock:"M21 12a9 9 0 1 0-18 0 9 9 0 1 0 18 0M12 7v5l3 2",
+  search:"M17 10a7 7 0 1 0-14 0 7 7 0 1 0 14 0M15 15l6 6",
+  layers:"m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5",
+  phone:"M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2M11 18h2",
+  power:"M12 2v10m-5-7a9 9 0 1 0 10 0",
+  link:"M9 14l6-6m-5 1 4-4a4 4 0 0 1 6 6l-4 4m-2-1-4 4a4 4 0 0 1-6-6l4-4",
+  flag:"M5 21V4q4-2 7 0t8 0v10q-5 2-8 0t-7 0",
+  history:"M3 5v5h5M3 10a9 9 0 1 1 1 7M12 7v5l4 2",
+  terminal:"m4 5 7 7-7 7m9 0h8", copy:"M9 9h12v12H9zM15 5V3H3v12h2",
+  expand:"M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5", shrink:"M9 4v5H4m16 0h-5V4M9 20v-5H4m16 0h-5v5",
+  down:"m6 9 6 6 6-6", close:"M6 6l12 12M6 18 18 6", plus:"M5 12h14M12 5v14",
+  check:"M21 12a9 9 0 1 0-18 0 9 9 0 1 0 18 0m-13 0 3 3 5-6",
+  more:"M5 11h.1v1H5zM12 11h.1v1H12zM19 11h.1v1H19z",
+  grip:"M9 5h.1M9 12h.1M9 19h.1M15 5h.1M15 12h.1M15 19h.1",
+  edit:"M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4",
+};
+function icon(name) {
+  const fill = ["play","pause","stop"].includes(name) ? "currentColor" : "none";
+  return `<svg viewBox="0 0 24 24" aria-hidden="true" fill="${fill}" stroke="currentColor"
+    stroke-width="${["grip","more"].includes(name) ? 3 : 1.8}" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]}"/></svg>`;
 }
-
-function toast(msg, kind) {
-  const box = $("toast");
+all("[data-i]").forEach(el => el.innerHTML = icon(el.dataset.i));
+function toast(msg, kind = "") {
   const t = document.createElement("div");
-  t.className = "t" + (kind ? " " + kind : "");
+  t.className = "t " + kind;
   t.textContent = msg;
-  box.appendChild(t);
-  /* P1：错误信息停留更久，便于阅读 */
-  const hold = kind === "err" ? 6000 : 2600;
-  setTimeout(() => { t.style.opacity = "0"; t.style.transition = "opacity .3s"; }, hold);
-  setTimeout(() => t.remove(), hold + 400);
+  (document.querySelector("dialog[open]") || $("toast")).append(t);
+  setTimeout(() => t.remove(), kind === "err" ? 6000 : 2600);
 }
-
-/* fetch 封装：JSON + 超时（AbortController） */
-async function api(path, opts, timeoutMs) {
-  const ms = timeoutMs || 6000;
+async function api(path, opts = {}, timeout = 10000) {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), ms);
+  const timer = setTimeout(() => ctrl.abort(), timeout);
   try {
-    const init = Object.assign({ signal: ctrl.signal }, opts || {});
-    if (init.body && !init.headers) init.headers = { "Content-Type": "application/json" };
-    const r = await fetch(path, init);
-    const ct = r.headers.get("content-type") || "";
-    if (ct.indexOf("json") >= 0) return r.json();
-    return { ok: false, error: "非 JSON 响应 (" + r.status + ")" };
+    const resp = await fetch(path, { ...opts, signal:ctrl.signal, cache:"no-store" });
+    if (!resp.headers.get("content-type")?.includes("json")) throw Error("服务响应异常 " + resp.status);
+    const data = await resp.json();
+    if (!resp.ok || data.ok === false) throw Error(data.error || data.message || data.msg || data.detail || "请求失败 " + resp.status);
+    return data;
   } catch (e) {
-    if (e && e.name === "AbortError") throw new Error("请求超时");
+    if (ctrl.signal.aborted) throw Error("请求超时");
     throw e;
-  } finally {
-    clearTimeout(timer);
+  } finally { clearTimeout(timer); }
+}
+const post = (path, body, timeout) => api(path, {
+  method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body ?? {})
+}, timeout);
+function status(id, text, tone = "") {
+  $(id).textContent = text;
+  $(id).dataset.tone = tone;
+}
+function canvas(pkg, task, mode = "") {
+  return "/flow_editor.html?pkg=" + encode(pkg) + (task ? "&task=" + encode(task) : "") + mode + "&from=new";
+}
+function getPref(key, fallback) {
+  try { return localStorage.getItem("autofw_" + key) ?? fallback; } catch { return fallback; }
+}
+function save(key, value) {
+  try { localStorage.setItem("autofw_" + key, value); } catch { /* 禁用存储时仍可使用当前设置 */ }
+}
+const systemTheme = matchMedia("(prefers-color-scheme: dark)");
+function applyPrefs() {
+  const html = document.documentElement;
+  html.classList.toggle("dark", $("theme").value === "dark" || ($("theme").value === "auto" && systemTheme.matches));
+  html.classList.toggle("compact", $("density").value === "compact");
+  html.classList.toggle("no-anim", !$("chkAnim").checked);
+  $("autoFollow").checked = $("follow").checked;
+  const height = Math.min(800, Math.max(120, Number($("height").value) || 240));
+  $("height").value = height;
+  $("resize").setAttribute("aria-valuenow", height);
+  html.style.setProperty("--log-height", height + "px");
+}
+for (const [id, fallback] of Object.entries({theme:"light", density:"normal", height:"240", follow:"1", remember:"1", chkAnim:"1"})) {
+  const el = $(id), key = id === "chkAnim" ? "anim_enabled" : id;
+  const check = el.type === "checkbox";
+  if (check) el.checked = getPref(key, fallback) === "1";
+  else el.value = getPref(key, fallback);
+  el.onchange = () => {
+    applyPrefs();
+    save(key, check ? Number(el.checked) : el.value);
+    if (id === "remember") saveExpanded();
+    if (id === "follow" && el.checked) latest();
+  };
+}
+systemTheme.addEventListener("change", applyPrefs);
+applyPrefs();
+$("btnSettings").onclick = () => $("settingsModal").showModal();
+all("dialog").forEach(dialog => {
+  dialog.onclick = e => {
+    if (e.target.closest("[data-close]")) dialog.close();
+    if (e.target !== dialog) return;
+    const r = dialog.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dialog.close();
+  };
+});
+function nav(open) {
+  $("navlinks").classList.toggle("show", open);
+  $("navToggle").setAttribute("aria-expanded", open);
+}
+$("navToggle").onclick = () => nav(!$("navlinks").classList.contains("show"));
+function pane(view) {
+  document.body.dataset.pane = view;
+  all("[data-view]").forEach(b => b.setAttribute("aria-pressed", b.dataset.view === view));
+  if (view === "logs" && $("autoFollow").checked) latest();
+}
+all("[data-view]").forEach(b => b.onclick = () => pane(b.dataset.view));
+
+// 日志面板只替换发生变化的内容。用户选中文本时保留选区。
+let curTab = "print", logs = {}, logKey = "", visibleLines = [];
+function logSelected() {
+  const sel = getSelection();
+  return sel && !sel.isCollapsed && $("log").contains(sel.anchorNode);
+}
+function latest() {
+  $("log").scrollTop = $("log").scrollHeight;
+  $("newLog").hidden = true;
+}
+function renderLog(force = false) {
+  const box = $("log");
+  if (!force && logSelected()) return;
+  const q = $("logFilterQ").value.trim().toLowerCase();
+  const err = $("logFilterErr").checked;
+  const lines = (logs[curTab] || []).filter(line => (!err || /ERROR|CRITICAL|失败/i.test(line)) && line.toLowerCase().includes(q));
+  const key = JSON.stringify([curTab,q,err,lines]);
+  if (logKey === key && !force) return;
+  const pos = box.scrollTop;
+  const follow = $("autoFollow").checked && (force || box.scrollHeight - box.clientHeight - pos < 10);
+  logKey = key;
+  visibleLines = lines;
+  box.replaceChildren();
+  if (!lines.length) {
+    box.textContent = q || err ? "无匹配的日志" : (curTab === "print" ? "等待打印输出…" : "暂无系统日志");
+    $("newLog").hidden = true;
+    return;
+  }
+  lines.forEach((raw, index) => {
+    const el = document.createElement("div");
+    if (index === lines.length - 1) el.className = "ll-cur";
+    const m = raw.match(/^(\S+ \S+) (\S+) (INFO|WARNING|ERROR|CRITICAL|DEBUG)\s+(.*)$/);
+    if (m) el.innerHTML = `<span class="ll-t">${esc(m[1])}</span>  <span class="lv-${m[3].toLowerCase()}">${m[3]}</span>  <span class="ll-src">${esc(m[2])}</span>  ${esc(m[4])}`;
+    else el.textContent = raw;
+    box.append(el);
+  });
+  if (follow) latest();
+  else {
+    box.scrollTop = force ? 0 : pos;
+    $("newLog").hidden = box.scrollHeight - box.clientHeight - box.scrollTop < 10;
   }
 }
-
-/* 内联 SVG 图标（CSS 图标，不使用 emoji） */
-const ICON = {
-  caret: '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M3.6 6l4.4 4.4L12.4 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-  grip: '<svg viewBox="0 0 10 22" width="10" height="22" aria-hidden="true"><circle cx="3" cy="4" r="1.25" fill="currentColor"/><circle cx="7" cy="4" r="1.25" fill="currentColor"/><circle cx="3" cy="11" r="1.25" fill="currentColor"/><circle cx="7" cy="11" r="1.25" fill="currentColor"/><circle cx="3" cy="18" r="1.25" fill="currentColor"/><circle cx="7" cy="18" r="1.25" fill="currentColor"/></svg>',
-  open: '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M7 3H4a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V9M10 2.5h3.5V6M13.5 2.5L8 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-  pencil: '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z" fill="currentColor"/></svg>',
-  trash: '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" fill="currentColor"/></svg>',
-  plus: '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
-  play: '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M5.2 3.4v9.2L13 8 5.2 3.4z" fill="currentColor"/></svg>'
+$("log").onscroll = () => {
+  if ($("log").scrollHeight - $("log").scrollTop - $("log").clientHeight < 10) $("newLog").hidden = true;
+};
+$("newLog").onclick = latest;
+$("autoFollow").onchange = e => {
+  $("follow").checked = e.target.checked;
+  $("follow").onchange();
+};
+document.addEventListener("selectionchange", () => {
+  if ($("logPauseHint").hidden && !logSelected()) return;
+  $("logPauseHint").hidden = !logSelected();
+  if (!logSelected()) renderLog();
+});
+$("logFilterQ").oninput = $("logFilterErr").onchange = () => renderLog(true);
+function fold(closed) {
+  $("logs").classList.toggle("fold", closed);
+  $("foldLog").setAttribute("aria-expanded", !closed);
+  $("foldLog").title = closed ? "展开" : "折叠";
+  $("foldLog").setAttribute("aria-label", $("foldLog").title + "日志");
+  if (!closed && $("autoFollow").checked) latest();
+}
+function zoom(on) {
+  $("logs").classList.toggle("zoom", on);
+  $("zoomLog").innerHTML = icon(on ? "shrink" : "expand");
+  $("zoomLog").title = on ? "还原" : "最大化";
+  $("zoomLog").setAttribute("aria-label", $("zoomLog").title + "日志");
+  fold(false);
+}
+$("zoomLog").onclick = () => zoom(!$("logs").classList.contains("zoom"));
+$("foldLog").onclick = () => {
+  const closed = !$("logs").classList.contains("fold");
+  if ($("logs").classList.contains("zoom")) zoom(false);
+  fold(closed);
+};
+all(".tab").forEach(btn => btn.onclick = () => {
+  curTab = btn.dataset.tab;
+  all(".tab").forEach(b => b.setAttribute("aria-pressed", b === btn));
+  fold(false);
+  renderLog(true);
+});
+$("viewError").onclick = () => {
+  pane("logs");
+  $("logFilterQ").value = "";
+  $("logFilterErr").checked = false;
+  document.querySelector('[data-tab="app"]').click();
+  $("logs").scrollIntoView({block:"center"});
+};
+$("copyLog").onclick = async () => {
+  if (!visibleLines.length) return toast("没有可复制的日志");
+  try {
+    await navigator.clipboard.writeText(visibleLines.join("\n"));
+    toast("已复制 " + visibleLines.length + " 行");
+  } catch { toast("复制失败，请选中文本后手动复制", "err"); }
+};
+const resize = $("resize");
+resize.onpointerdown = e => {
+  resize.setPointerCapture(e.pointerId);
+  const start = e.clientY, h = Number($("height").value);
+  resize.onpointermove = ev => {
+    $("height").value = Math.round(h + ev.clientY - start);
+    applyPrefs();
+  };
+};
+resize.onlostpointercapture = () => { resize.onpointermove = null; $("height").onchange(); };
+resize.onkeydown = e => {
+  if (!["ArrowUp","ArrowDown"].includes(e.key)) return;
+  e.preventDefault();
+  $("height").value = Number($("height").value) + (e.key === "ArrowUp" ? -20 : 20);
+  $("height").onchange();
 };
 
-/* ================= 动画偏好 ================= */
-function applyAnimPref() {
-  let on = true;
-  try { on = localStorage.getItem("autofw_anim_enabled") !== "0"; } catch (e) {}
-  document.documentElement.classList.toggle("no-anim", !on);
-  return on;
+// 控制台内运行与 main.py 子进程使用不同的停止接口。
+const run = {ready:false, active:false, busy:false, pkg:null, task:null, start:null};
+let device = {}, deviceBusy = false, appList = [], appLoaded = false;
+function idleSummary() {
+  if (run.active || !run.ready || run.error) return;
+  const count = appList.filter(a => a.enabled !== false && !a.orphan).length;
+  $("heavyTask").textContent = "等待运行";
+  $("stateDetail").textContent = !appLoaded ? "正在读取应用…" :
+    !appList.length ? "请先添加应用，配置要执行的任务。" :
+    !count ? "请在流水线中启用应用。" :
+    `已启用 ${count} 个应用 · ${device.android_started && device.adb_ok ? "模拟器已就绪" : "请检查 Android 和 ADB 连接"}`;
 }
-function openSettings() { $("chkAnim").checked = applyAnimPref(); $("settingsModal").classList.add("open"); document.body.style.overflow = "hidden"; }
-function closeSettings() { $("settingsModal").classList.remove("open"); document.body.style.overflow = ""; }
-
-/* ================= 运行日志渲染（R13：进度直观 + 复制不被刷新打断） ================= */
-const logState = { lastKey: "", raw: [] };
-const appNameMap = new Map();   /* pkg -> 显示名（renderApps 维护，进度条用） */
-const logFilter = { q: "", errOnly: false };
-function applyLogFilters(logs) {
-  let out = logs || [];
-  if (logFilter.errOnly) out = out.filter((line) => /\b(ERROR|CRITICAL)\b/i.test(line) || /失败|error|Failed/i.test(line));
-  const q = (logFilter.q || "").trim().toLowerCase();
-  if (q) out = out.filter((line) => String(line).toLowerCase().indexOf(q) >= 0);
-  return out;
+function updateClock() {
+  if (!run.start) return;
+  const seconds = Math.max(0, Math.floor((Date.now() - run.start) / 1000));
+  $("heavyElapsed").textContent = [Math.floor(seconds / 3600),Math.floor(seconds / 60) % 60,seconds % 60]
+    .map(n => String(n).padStart(2,"0")).join(":");
 }
-function syncRunAllButtons() {
-  document.querySelectorAll(".app-run-btn").forEach((btn) => {
-    const pkg = btn.closest(".app-row") && btn.closest(".app-row").dataset.pkg;
-    const busy = !!(runAllUi && runAllUi.running);
-    const same = busy && runAllUi.pkg === pkg;
-    if (same) {
-      btn.disabled = true;
-      btn.classList.add("running");
-      btn.textContent = "运行中 " + (runAllUi.taskIndex || 0) + "/" + (runAllUi.total || 0) + "…";
-      // 71 轮：运行中可跳转对应画布跟随（按钮后追加链接，避免重建按钮本身）
-      if (!btn.dataset.followBound) {
-        btn.dataset.followBound = "1";
-        const a = document.createElement("a");
-        a.className = "op follow-link";
-        a.title = "打开该 App 画布，跟随运行进度";
-        a.target = "_blank";
-        a.rel = "noopener";
-        a.innerHTML = ICON.open + " 查看画布";
-        a.addEventListener("click", (ev) => {
-          ev.stopPropagation();
-          a.href = "/flow_editor.html?pkg=" + encodeURIComponent(pkg) +
-            (runAllUi.taskId ? "&task=" + encodeURIComponent(runAllUi.taskId) : "") + "&follow=1&from=new";
-        });
-        btn.parentElement.appendChild(a);
-      }
-      const fl = btn.parentElement.querySelector(".follow-link");
-      if (fl) fl.href = "/flow_editor.html?pkg=" + encodeURIComponent(pkg) +
-        (runAllUi.taskId ? "&task=" + encodeURIComponent(runAllUi.taskId) : "") + "&follow=1&from=new";
-    } else if (busy) {
-      btn.disabled = true;
-      btn.classList.remove("running");
-      if (!btn.dataset.orig) btn.dataset.orig = btn.textContent;
-      btn.textContent = "流水线占用中";
-    } else {
-      btn.disabled = false;
-      btn.classList.remove("running");
-      if (btn.dataset.orig) { btn.textContent = btn.dataset.orig; }
-      else if (!/运行自动化/.test(btn.textContent || "")) btn.textContent = "▶ 运行自动化";
-    }
-  });
+function sticky() {
+  $("controls").classList.toggle("sticky", run.active && $("run").getBoundingClientRect().bottom < document.querySelector("header").offsetHeight);
 }
-
-function logSelectionActive() {
-  const sel = window.getSelection();
-  if (!sel || sel.isCollapsed) return false;
-  return $("log").contains(sel.anchorNode);
-}
-
-function fmtIntentLine(line) {
-  /* intent.log 是 epoch 时间戳：1786772508.847 xxx → HH:MM:SS xxx */
-  const m = line.match(/^(\d{10})(?:\.\d+)?\s+(.*)$/);
-  if (!m) return line;
-  const d = new Date(Number(m[1]) * 1000);
-  const pad = (n) => String(n).padStart(2, "0");
-  return pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds()) + "  " + m[2];
-}
-
-function renderLog(logs) {
-  const box = $("log");
-  logState.raw = logs || [];
-  const filtered = applyLogFilters(logState.raw);
-  const key = curTab + "\u0001" + logFilter.q + "\u0001" + logFilter.errOnly + "\u0001" + (filtered.length ? filtered.join("\n") : "");
-  if (key === logState.lastKey) return;
-  const stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 8;
-  box.textContent = "";
-  const filterOn = !!(logFilter.q || logFilter.errOnly);
-  if (!filtered.length) {
-    box.textContent = filterOn
-      ? ("（无匹配日志" + (logFilter.errOnly ? " · 只看错误" : "") + (logFilter.q ? " · " + logFilter.q : "") + "）")
-      : (curTab === "print" ? "（暂无打印输出）" : "（暂无日志）");
-    logState.lastKey = key;
-    return;
-  }
-  const frag = document.createDocumentFragment();
-  filtered.forEach((raw, i) => {
-    const text = raw;
-    const div = document.createElement("div");
-    div.className = "ll" + (i === filtered.length - 1 ? " ll-cur" : "");
-    const m = text.match(/^(\S+ \S+) (\S+) (INFO|WARNING|ERROR|CRITICAL|DEBUG)\s+(.*)$/);
-    if (m) {
-      // P2-4：补组件名（multi-App 混跑时可分辨日志来源）
-      div.innerHTML = '<span class="ll-t">' + esc(m[1]) + '</span>' +
-        '<span class="ll-lv lv-' + m[3].toLowerCase() + '">' + esc(m[3]) + '</span>' +
-        '<span class="ll-src">' + esc(m[2]) + '</span>' +
-        '<span class="ll-m">' + esc(m[4]) + '</span>';
-    } else {
-      div.textContent = text;
+window.addEventListener("scroll", sticky, {passive:true});
+window.addEventListener("resize", sticky);
+function syncButtons() {
+  const locked = !run.ready || run.busy;
+  $("btnStart").hidden = run.active || !run.ready;
+  $("btnStart").disabled = locked || run.active;
+  $("btnPause").hidden = $("btnStop").hidden = !run.active;
+  $("btnPause").disabled = $("btnStop").disabled = locked || !run.active;
+  $("controls").setAttribute("aria-busy", run.busy);
+  for (const row of all(".app-row")) {
+    const current = run.active && row.dataset.pkg === run.pkg;
+    row.classList.toggle("current", current);
+    for (const b of all(".app-run-btn,.runfrom-op", row)) {
+      const off = b.classList.contains("runfrom-op") && !b.closest(".task-row").querySelector("input[type=checkbox]").checked;
+      b.disabled = locked || run.active || off;
+      b.title = !run.ready ? "请等待服务连接" : run.active ? "运行中，请先停止当前任务" :
+        off ? "请先启用此任务" : b.classList.contains("runfrom-op") ? "从此任务开始，依次运行后续启用任务" : "只运行该应用下已启用的任务";
     }
-    frag.appendChild(div);
-  });
-  box.appendChild(frag);
-  logState.lastKey = key;
-  if (stick) box.scrollTop = box.scrollHeight;
-}
-
-document.addEventListener("selectionchange", () => {
-  $("logPauseHint").hidden = !logSelectionActive();
-});
-
-/* ================= 状态行（3 秒轮询） ================= */
-const runAllUi = { pkg: null, running: false, taskIndex: 0, total: 0, taskId: null };
-
-/* 88 轮：已运行时长计时器——refresh 轮询校准起点（startedAtMs），每秒本地走表，
-   不依赖轮询频率；空闲自动清零。暂停按墙钟照走（首版约定，不记账）。 */
-const runTimer = { active: false, startedAtMs: 0 };
-function fmtElapsed(sec) {
-  sec = Math.max(0, Math.floor(sec));
-  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
-  const mm = String(m).padStart(2, "0"), ss = String(s).padStart(2, "0");
-  return h > 0 ? h + ":" + mm + ":" + ss : m + ":" + ss;
-}
-function tickRunTimer() {
-  const el = $("heavyElapsed");
-  if (!el) return;
-  if (!runTimer.active) { el.textContent = "—"; return; }
-  el.textContent = fmtElapsed((Date.now() - runTimer.startedAtMs) / 1000);
-}
-setInterval(tickRunTimer, 1000);
-
-async function refresh() {
-  try {
-    const s = await api("/api/status");
-    const run = s.running;
-    const lv = s.live || {};   /* 108 轮：提前到状态行之前定义（下方多处要用，放后面会踩 TDZ） */
-    /* 108 轮：live.phase 不是 unknown = 存在 pipeline_live.json = flow 模式——此模式下
-       s.app / s.completed 来自 state/checkpoint.a.json，那是旧 adapter 模式的断点文件，
-       2026-08 起无人写入，一律不再采信 */
-    const _liveMode = !!lv && lv.phase !== "unknown";
-    let ra = null;
-    try { ra = await api("/api/flows/runstatus", {}, 4000); } catch (e0) { ra = null; }
-    const raRun = !!(ra && ra.running && ra.mode === "run_all");   // 72b：仅 run-all（单任务运行走下方独立分支）
-    runAllUi.running = raRun;
-    runAllUi.pkg = raRun ? ra.pkg : null;
-    runAllUi.taskIndex = ra ? (ra.task_index || 0) : 0;
-    runAllUi.total = ra ? (ra.total || 0) : 0;
-    runAllUi.taskId = raRun ? (ra.task_id || null) : null;   // 71 轮：画布跳转用
-    const anyRun = run || raRun;
-    const subOnly = run && !raRun;   // main.py 子进程流水线模式（71 轮）
-    const subPaused = !!(run && !raRun && s.paused);   // 71 轮：子进程暂停态（提前定义防 TDZ）
-    $("dot").className = "dot " + (anyRun ? "run" : "stop");
-    $("dot").style.background = ((raRun && ra.paused) || (run && !raRun && s.paused)) ? "#D98A2B" : "";   // 已暂停黄点（面板内/子进程）
-    const singleRun = !!(ra && ra.running && !ra.mode);   // 72b：单任务运行
-    $("stateText").textContent = run ? "运行中" : (raRun ? "批量执行中" : (singleRun ? "运行中（任务）" : "已停止"));
-    const badge = $("runAllBadge");
-    if (raRun && badge) {
-      badge.hidden = false;
-      const label = (ra.pkg && appNameMap.get(ra.pkg)) || "";
-      badge.textContent = "run-all " + (ra.task_index || 0) + "/" + (ra.total || 0) + (label ? " · " + label : "") + (ra.task_name ? " · " + ra.task_name : "") + (ra.paused ? " · ⏸ 已暂停" : "");
-      // 71 轮：徽标可点击跳画布
-      badge.style.cursor = "pointer";
-      badge.title = "打开对应画布，跟随运行进度";
-      badge.onclick = () => window.open("/flow_editor.html?pkg=" + encodeURIComponent(ra.pkg) +
-        (ra.task_id ? "&task=" + encodeURIComponent(ra.task_id) : "") + "&follow=1&from=new", "_blank");
-    } else if (badge) {
-      badge.hidden = true;
-      badge.onclick = null;
+    for (const item of all(".task-row:not(.editing)", row)) {
+      const active = current && item.dataset.id === run.task;
+      item.classList.toggle("current", active);
+      item.querySelector(".task-state").textContent = active ? (run.paused ? "已暂停" : "运行中") :
+        item.querySelector("input[type=checkbox]").checked ? "已启用" : "已停用";
     }
-    // 进程已退出：显示退出码，便于排查"秒退"黑盒（exit_code=2 是 Gate 自检门拒绝启动）
-    if (!run && !raRun && s.exit_code != null) {
-      if (s.exit_code === 2) {
-        $("stateDetail").textContent = "已停止（Gate 自检门拒绝启动，见状态.log / 运行日志）";
-      } else if (s.exit_code != 0) {
-        // 2026-10-24 UX 修复：附带 stderr 最后一行，秒退原因直接可见（此前只给文件名）
-        const _se = (s.stderr_tail && s.stderr_tail.length)
-          ? String(s.stderr_tail[s.stderr_tail.length - 1] || "").slice(0, 120) : "";
-        $("stateDetail").textContent = "已停止（进程退出码 " + s.exit_code + "）" +
-          (_se ? "：" + _se : "（详见 state\\pipeline_stderr.log）");
-      } else {
-        $("stateDetail").textContent = "空闲（上次正常结束）";
-      }
-    } else if (subOnly) {
-      const _sap = lv.pkg || s.app;   /* 108 轮：App 名优先取实时进度 */
-      const _an = _sap ? (appNameMap.get(_sap) || "") : "";
-      $("stateDetail").textContent = subPaused ? "⏸ 已暂停——子进程流水线（点「继续」恢复）" : "正在执行流水线" + (_an ? "：" + _an : "");
-    } else if (raRun) {
-      $("stateDetail").textContent = (ra.paused ? "⏸ 已暂停——" : "正在执行 ") + (ra.task_name || ra.task_id || "任务") + "（" + (ra.task_index || 0) + "/" + (ra.total || 0) + "）" + (ra.paused ? "（点「继续」恢复）" : "");
-    } else if (ra && ra.running && !ra.mode) {
-      // 72b 轮：单任务运行（编辑器发起，runstatus 单任务分支无 mode）——控制台可见 + 画布跳转
-      const stPkg = ra && ra.pkg ? ra.pkg : null;
-      const stTask = ra && ra.task_id ? ra.task_id : null;
-      const appLabel = stPkg ? ((appNameMap.get(stPkg)) || "") : "";
-      $("stateDetail").innerHTML = "运行中：" + esc(appLabel) + (ra && ra.task_name ? " · " + esc(ra.task_name) : "") +
-        ' <a class="follow-link" target="_blank" rel="noopener" href="/flow_editor.html?pkg=' + encodeURIComponent(stPkg || "") +
-        (stTask ? "&task=" + encodeURIComponent(stTask) : "") + '&follow=1&from=new">⤢ 查看画布</a>';
-    } else {
-      $("stateDetail").textContent = run && s.app ? "当前任务: " + (appNameMap.get(s.app) || "—") : "空闲";
-    }
-    /* 2026-12-03：合并「当前运行 + 运行详情」——大字 = App 名 · 子任务名；App 一律走显示名，不露包名 */
-    /* （108 轮：lv 已在 refresh 开头定义） */
-    const nameOf = (pkg) => (pkg ? (appNameMap.get(pkg) || "") : "");   /* 无中文名时留空，绝不回落包名 */
-    let runPkg = null, runTaskName = null;
-    if (raRun && ra) {
-      runPkg = ra.pkg || null;
-      runTaskName = ra.task_name || ra.task_id || null;
-    } else if (singleRun && ra) {
-      runPkg = ra.pkg || null;
-      runTaskName = ra.task_name || ra.task_id || null;
-    } else if (run && (_liveMode || s.app)) {
-      /* 108 轮：子进程模式 App 名取实时进度 live.pkg——此前取 s.app（旧断点文件里的陈旧值），
-         今天看着"对"只是因为当前 App 恰好等于那条旧记录；跑前两个 App 时标题是错的 */
-      runPkg = _liveMode ? (lv.pkg || null) : s.app;
-      runTaskName = (lv.running && lv.task_name) ? lv.task_name : null;   /* 子进程模式：子任务名只在 live 里 */
-    }
-    const _ht = $("heavyTask");
-    if (_ht) {
-      if (runPkg || runTaskName) {
-        const _app = runPkg ? esc(nameOf(runPkg)) : "";
-        const _task = runTaskName ? '<span class="sub">' + esc(runTaskName) + '</span>' : "";
-        const _html = (_app && _task) ? _app + '<span class="sep">·</span>' + _task : (_app || _task);
-        if (_html) _ht.innerHTML = _html; else _ht.textContent = "—";
-      } else {
-        _ht.textContent = "—";
-      }
-    }
-    /* 108 轮：子进程流水线的进度以流水线自报为准——live.prog = {done,total,idx}（flow_pipeline
-       每条实时记录都带）。此前「已完成」读 s.completed = checkpoint.a.json（旧 adapter 断点文件，
-       flow 模式无人写入）→ 永远 0；104 轮只接通了「共 N 项」这一半。s.total 仅作无自报时的兜底。 */
-    const _lp = (run && lv && lv.prog && typeof lv.prog.done === "number") ? lv.prog : null;
-    const done = s.completed || [];
-    const _doneN = raRun ? ((ra.done && ra.done.length) || 0) : (_lp ? _lp.done : done.length);
-    /* 96 轮：子进程流水线从 /api/status.total 取总任务数（server 侧按启用 App 的 meta 任务数算） */
-    const _totalN = raRun && ra && ra.total ? ra.total
-      : (run ? ((_lp && _lp.total) || s.total || null) : null);
-    const _rpg = $("runProgress");
-    if (_rpg) {
-      if (run && !_lp && _liveMode) {
-        /* flow 模式但本次运行没有进度自报（流水线启动于 108 轮修复之前）——如实说明，不显示假的 0 */
-        _rpg.textContent = "本次运行无进度数据（下次启动流水线起显示）";
-      } else if (raRun || (run && _totalN)) {
-        _rpg.textContent = _totalN
-          ? "已完成 " + _doneN + " / 共 " + _totalN + " 项 · " + Math.round((_doneN / _totalN) * 100) + "%"
-          : "—";
-      } else if (singleRun) {
-        _rpg.textContent = "单任务执行（无批次进度）";
-      } else {
-        _rpg.textContent = "—";
-      }
-    }
-    const heavyAny = anyRun || singleRun;
-    if ($("heavyIdle")) $("heavyIdle").hidden = !!heavyAny;
-    // 88 轮：已运行时长——三种运行形态都取 started_at 校准起点；空闲清零
-    // （run-all/单任务来自 /api/flows/runstatus；子进程流水线暂无时间戳，先用本地"发现运行"时刻兜底）
-    {
-      const sa = (raRun || singleRun) ? (ra && ra.started_at) : null;
-      const saMs = sa ? Math.round(sa * 1000) : null;
-      if (heavyAny) {
-        if (saMs && (!runTimer.active || Math.abs(saMs - runTimer.startedAtMs) > 1500)) {
-          runTimer.startedAtMs = saMs;   // 服务端时间戳与本地偏差>1.5s 才校准，防抖
-        }
-        if (!runTimer.active) { runTimer.active = true; if (!saMs) runTimer.startedAtMs = Date.now(); }
-      } else {
-        runTimer.active = false;
-      }
-      tickRunTimer();
-    }
-    // 61 轮：流水线实时节点（/api/status.live ← state/pipeline_live.json）+ 跳转画布
-    const ln = $("liveNode"), gb = $("btnGoLive");
-    if (ln) ln.textContent = lv.running
-      ? (lv.node_name ? lv.node_name + "（" + (lv.node_type || "?") + "）" : "等待节点…")
-      : "—";
-    if (gb) {
-      const showLive = !!(lv.running && lv.pkg && lv.task_id && lv.node_id);
-      gb.hidden = !showLive;
-      gb.style.display = showLive ? "" : "none";
-      if (showLive) gb.onclick = () => window.open("/flow_editor.html?pkg=" +
-        encodeURIComponent(lv.pkg) + "&task=" + encodeURIComponent(lv.task_id) +
-        "&focus=1&from=new", "_blank");
-    }
-    /* 用户正在选中日志文本时暂停刷新：避免 DOM 被替换导致选区乱跳、无法复制 */
-    if (!logSelectionActive()) {
-      // 打印输出 tab 显示 prints.log（打印节点消息），运行日志 tab 显示 app.log
-      renderLog(curTab === "print" ? s.print_tail : s.log_tail);
-    }
-    // 71 轮：日志区「当前子任务」徽标——告诉用户下面这些日志属于哪个子任务
-    const tb = $("curTaskBadge");
-    if (tb) {
-      if (raRun) {
-        const tName = ra.task_name || ra.task_id || "—";
-        tb.textContent = "当前子任务：" + tName + (ra.total ? "（" + ((ra.task_index || 0) + 1) + "/" + ra.total + "）" : "") + (ra.paused ? " ⏸ 已暂停" : "");
-        tb.classList.toggle("paused", !!ra.paused);
-        tb.hidden = false;
-      } else if (run && (_liveMode || s.app)) {
-        /* 108 轮：子任务名取实时进度（此前这里显示的是包名，且来自无人更新的旧断点文件） */
-        const _lbn = _liveMode
-          ? (lv.task_name || (lv.pkg ? (appNameMap.get(lv.pkg) || "") : ""))
-          : (s.app || "—");
-        tb.textContent = "当前子任务：" + (_lbn || "—") + "（子进程流水线）";
-        tb.classList.toggle("paused", false);
-        tb.hidden = false;
-      } else {
-        tb.hidden = true;
-      }
-    }
-    $("btnStart").disabled = anyRun;
-    $("btnStop").disabled = !anyRun;
-    // 70 轮 + 71 轮：暂停按钮状态机——面板内运行（raRun）与子进程流水线（run）都支持
-    // （71 轮：子进程走 state/pause.flag 文件通道，/api/flows/pause 内部自动分流）
-    const raPaused = !!(raRun && ra.paused);
-    const paused = raPaused || subPaused;   // subPaused 提前定义（anyRun 后）
-    const btnPause = $("btnPause");
-    if (btnPause) {
-      btnPause.disabled = !anyRun;   // 有运行就可暂停（两种模式都支持）
-      btnPause.textContent = paused ? "▶ 继续" : "⏸ 暂停";
-      btnPause.title = paused ? "继续执行（当前节点完成后恢复）"
-        : (subOnly ? "暂停子进程流水线（当前子任务完成后暂停）" : "暂停面板内运行（当前节点完成后暂停）");
-      btnPause.classList.toggle("warn-btn", paused);
-    }
-    syncRunAllButtons();
-  } catch (e) {
-    $("stateText").textContent = "面板服务连接失败";
-    $("stateDetail").textContent = "面板服务未响应：请关闭本页，重新双击 start.bat（启动记录见 logs\\startup.log）";
   }
 }
-
-async function pipelineAction(act) {
-  const btn = act === "start" ? $("btnStart") : $("btnStop");
-  btn.disabled = true;
+function renderStatus(s, session) {
+  const panel = session.running, batch = panel && session.mode === "run_all";
+  const live = s.live || {}, flow = !!live.phase && live.phase !== "unknown";
+  const active = panel || s.running;
+  const info = panel ? session : live.running ? live : {};
+  // 旧版批量接口在体力等待期间没有 runner，只有 last_log 能表示暂停。
+  const waiting = batch && (session.phase === "stamina_wait" || /体力已满.*已暂停/.test(session.last_log || ""));
+  const paused = !!(active && (panel ? session.paused || waiting : s.paused));
+  const failed = !active && !!s.exit_code;
+  const pkg = active ? info.pkg || (!panel && !flow ? s.app : null) : null;
+  const task = active ? info.task_id : null;
+  const name = appList.find(a => a.pkg === pkg)?.name || pkg;
+  const label = [name, info.task_name || task].filter(Boolean).join(" / ");
+  const mode = panel ? (batch ? "单应用运行" : "单任务运行") : "流水线";
+  run.start = active ? (info.started_at * 1000 || (run.mode === mode && run.start) || Date.now()) : null;
+  Object.assign(run, {ready:true, active, paused, pkg, task, mode, error:failed, panel});
+  status("service","服务正常","ok");
+  $("updated").textContent = "更新于 " + new Date().toTimeString().slice(0,8);
+  $("run").classList.toggle("active",active);
+  $("run").classList.toggle("problem",failed);
+  $("run").classList.toggle("paused",paused);
+  $("retry").hidden = true;
+  $("mode").textContent = mode;
+  status("stateText", failed ? "异常停止" : paused ? "已暂停" : active ? "运行中" : "空闲",
+    failed ? "err" : paused ? "warn" : active ? "ok" : "blue");
+  $("metrics").hidden = !active;
+  $("viewError").hidden = !failed;
+  $("btnGoLive").hidden = !(active && pkg && (panel || task));
+  $("btnGoLive").href = canvas(pkg, task, panel ? "&follow=1" : "&focus=1");
+  $("curTaskBadge").textContent = active && label ? "当前任务 · " + label : "";
+  $("miniTitle").textContent = (paused ? "已暂停" : "运行中") + " · " + (label || mode);
+  if (active) {
+    $("heavyTask").textContent = label || "正在执行流水线";
+    const node = panel ? session.nodes?.slice().reverse().find(n => !n.exit)?.name : info.node_name;
+    $("stateDetail").textContent = node ? "当前节点 · " + node : info.reason || info.last_log || "等待节点信息…";
+    const p = batch ? {done:session.done?.length ?? 0, total:session.total} :
+      panel ? null : flow ? info.prog : {done:s.completed?.length, total:s.total};
+    const valid = Number.isFinite(p?.done) && p?.total > 0 && p.done >= 0 && p.done <= p.total;
+    $("progress").hidden = !valid;
+    if (valid) {
+      $("progress").max = p.total;
+      $("progress").value = p.done;
+      $("runProgress").textContent = `已完成 ${p.done} / ${p.total} 项 · ${Math.round(p.done/p.total*100)}%`;
+    } else $("runProgress").textContent = panel && !batch ? "单任务执行" : "暂无进度数据";
+    $("btnPause").innerHTML = paused ? icon("play") + "继续" : icon("pause") + "暂停";
+    $("btnPause").title = paused ? "继续执行" : panel ? "当前节点完成后暂停" : "当前任务完成后暂停";
+    updateClock();
+  } else if (failed) {
+    $("heavyTask").textContent = s.exit_code === 2 ? "启动前自检未通过" : "流水线已停止 · 退出码 " + s.exit_code;
+    $("stateDetail").textContent = s.stderr_tail?.at(-1)?.slice(0,220) ||
+      (s.exit_code === 2 ? "请检查模拟器、ADB 连接和运行日志。" : "请查看 state/pipeline_stderr.log");
+  } else idleSummary();
+  logs = {print:s.print_tail, app:s.log_tail};
+  renderLog();
+  syncButtons();
+  sticky();
+}
+let statusVersion = 0, refreshing = false;
+async function refresh(force = false) {
+  if (refreshing && !force) return;
+  const version = ++statusVersion;
+  refreshing = true;
   try {
-    let url = "/api/" + act;
-    if (act === "stop") {
-      /* 2026-09-30 修复：批量执行(run-all)与单任务运行跑在面板进程内线程，
-         须走 /api/flows/stop（置停止标志 + 当前任务 Runner.stop）；
-         仅 main.py 子进程流水线走 /api/stop。此前 run-all 时按「停止」
-         打到 /api/stop 被回复「流水线未在运行」，按钮表现为无效果。 */
-      let ra = null;
-      try { ra = await api("/api/flows/runstatus", {}, 4000); } catch (e0) { ra = null; }
-      if (ra && ra.running) url = "/api/flows/stop";
-    }
-    const r = await api(url, { method: "POST" }, 8000);
-    if (r && r.ok === false) { toast(r.message || r.error || r.msg || "操作失败", "err"); return; }
-    $("stateDetail").textContent = r.msg || (act === "start" ? "已启动" : "已停止");
+    const [s, session] = await Promise.all([api("/api/status",{},25000),api("/api/flows/runstatus")]);
+    if (version !== statusVersion) return;
+    if (typeof s.running !== "boolean" || typeof session.running !== "boolean") throw Error("状态数据不完整");
+    if (s.mumu && !deviceBusy) renderDevice(s.mumu);
+    renderStatus(s, session);
   } catch (e) {
-    toast((act === "start" ? "启动失败：" : "停止失败：") + e.message, "err");
+    if (version !== statusVersion) return;
+    run.ready = run.active = false;
+    status("service","连接异常","err");
+    status("stateText","状态未知","warn");
+    $("run").classList.add("problem");
+    $("heavyTask").textContent = "无法获取运行状态";
+    $("mode").textContent = "";
+    $("run").classList.remove("active","paused");
+    $("stateDetail").textContent = e.message + " · 请检查面板服务，状态将自动重试。";
+    $("metrics").hidden = $("btnGoLive").hidden = $("viewError").hidden = true;
+    $("retry").hidden = false;
+    $("curTaskBadge").textContent = "连接异常，显示上次日志";
+    if (!deviceBusy) renderDevice(null);
+    syncButtons();
+    sticky();
+  } finally { if (version === statusVersion) refreshing = false; }
+}
+async function command(action) {
+  if (run.busy || !run.ready) return;
+  run.busy = true;
+  syncButtons();
+  try {
+    const result = await action();
+    if (result) toast(result.msg || result.message || "指令已发送");
+  } catch (e) { toast("操作失败：" + e.message, "err"); }
+  finally {
+    await refresh(true);
+    run.busy = false;
+    syncButtons();
+  }
+}
+$("btnStart").onclick = () => {
+  if (!appList.some(a => !a.orphan) &&
+      !confirm("控制台中暂无流水线应用，服务会按现有 pipeline.json 执行。确认启动？")) return;
+  command(() => post("/api/start"));
+};
+$("btnPause").onclick = () => command(() => post("/api/flows/pause"));
+$("btnStop").onclick = () => command(() => post(run.panel ? "/api/flows/stop" : "/api/stop"));
+$("retry").onclick = () => refresh(true);
+setInterval(updateClock,1000);
+
+// 状态接口已包含 MuMu 探测结果，另一次设备探测仅在手动刷新或下发设备指令后进行。
+function renderDevice(m) {
+  device = m || {};
+  const up = !!(m?.running || m?.android_started || m?.adb_ok);
+  const unavailable = !m || (!up && m.installed === false);
+  const ready = !!m?.android_started;
+  status("mumuState", !m ? "未知" : unavailable ? "未检测到" : up ? "运行中" : "未启动", up ? "ok" : "");
+  status("mumuAndroid", ready ? "已启动" : up ? "启动中" : "未启动", ready ? "ok" : up ? "warn" : "");
+  status("mumuAdb", m?.adb_ok ? "已连接" : "未连接", m?.adb_ok ? "ok" : up ? "warn" : "");
+  if (!m) for (const id of ["mumuAndroid","mumuAdb"]) status(id,"未知");
+  $("mumuState").title = m?.detail || "";
+  $("btnMumuStartTop").hidden = up;
+  $("btnMumuAdb").hidden = $("btnMumuStop").hidden = !up;
+  $("btnMumuStartTop").title = unavailable ? "请检查 MuMu 12 安装目录或刷新设备" : "启动 MuMu 12";
+  $("btnMumuAdb").innerHTML = icon("link") + (m?.adb_ok ? "重连 ADB" : "连接 ADB");
+  all(".device-buttons button").forEach(b => b.disabled = deviceBusy || unavailable);
+  idleSummary();
+}
+async function deviceAction(act) {
+  if (deviceBusy) return;
+  if (act === "stop" && !confirm("关闭 MuMu 将中断正在运行的自动化，确认关闭？")) return;
+  deviceBusy = true;
+  const refreshBtn = $("btnRefreshMumu");
+  refreshBtn.disabled = true;
+  all(".device-buttons button").forEach(b => b.disabled = true);
+  try {
+    if (act) {
+      status("mumuState", {start:"启动中",stop:"关闭中",adb_connect:"连接中"}[act],"warn");
+      const r = await post("/api/mumu/" + act, {}, 45000);
+      toast(r.msg || r.detail || "设备指令已发送");
+    }
+    const overview = await api("/api/overview",{},25000);
+    deviceBusy = false;
+    renderDevice(overview.mumu);
+  } catch (e) {
+    toast("设备操作失败：" + e.message,"err");
+    renderDevice(null);
   } finally {
-    setTimeout(refresh, 1500);
+    deviceBusy = false;
+    refreshBtn.disabled = false;
   }
 }
+$("btnRefreshMumu").onclick = () => deviceAction();
+$("btnMumuStartTop").onclick = () => deviceAction("start");
+$("btnMumuAdb").onclick = () => deviceAction("adb_connect");
+$("btnMumuStop").onclick = () => deviceAction("stop");
 
-/* ================= MuMu 模拟器状态 ================= */
-let lastMumu = null;
-let mumuBusy = "";
-
-function renderMumu(m) {
-  lastMumu = m || {};
-  const s = String(m.state || "").toLowerCase();
-  let label, cls = "off", detail = m.detail || "";
-  if (["running", "started", "on"].indexOf(s) >= 0) { label = "运行中"; cls = "ok"; }
-  else if (s === "starting") { label = "启动中…"; cls = "warn"; }
-  else if (s === "stopping") { label = "关闭中…"; cls = "warn"; }
-  else if (["stopped", "stop", "off", "idle"].indexOf(s) >= 0) { label = "未运行"; cls = "off"; }
-  else if (["not_installed", "uninstalled", "missing", "not-installed", "no_install"].indexOf(s) >= 0) { label = "未安装"; cls = "err"; }
-  else if (m.android_started) { label = "运行中"; cls = "ok"; if (!detail) detail = "Android 已启动"; }
-  else if (m.detected && m.running) { label = "已启动（Android 启动中）"; cls = "warn"; }
-  else if (m.detected) { label = "已检测到"; cls = "warn"; }
-  else if (m.adb_ok) { label = "已检测到（adb 连通）"; cls = "warn"; }
-  else { label = "未检测到模拟器"; cls = "off"; }
-
-  $("mumuState").textContent = label;
-  $("mumuDot").className = "mumu-dot " + cls;
-  $("mumuDetail").textContent = detail || "";
-
-  const androidOk = !!m.android_started;
-  $("mumuAndroid").textContent = androidOk ? "已启动" : (m.detected || m.running ? "未启动" : "—");
-  $("mumuAndroidDot").className = "sd " + (androidOk ? "ok" : (m.detected || m.running ? "off" : "na"));
-  const adbOk = !!m.adb_ok;
-  $("mumuAdb").textContent = adbOk ? "已连接 127.0.0.1:16384" : "未连接";
-  $("mumuAdbDot").className = "sd " + (adbOk ? "ok" : "off");
-
-  const busyState = (s === "starting" || s === "stopping") || mumuBusy !== "";
-  const notInstalled = ["not_installed", "uninstalled", "missing", "not-installed", "no_install"].indexOf(s) >= 0;
-  const startDisabled = busyState || !!m.android_started || notInstalled;
-  const topStart = $("btnMumuStartTop");
-  if (topStart) topStart.disabled = startDisabled;
-  $("btnMumuStop").disabled = busyState || !m.android_started;
-  $("btnMumuAdb").disabled = busyState || notInstalled;
+// 从 /api/flows 一次读取全部任务。流水线顺序、应用启用状态以 /api/pipeline 为准。
+const expanded = new Set();
+if ($("remember").checked) {
+  try { JSON.parse(getPref("expanded","[]")).forEach(pkg => expanded.add(pkg)); } catch { /* 旧偏好格式 */ }
 }
-
-async function refreshOverview() {
+function saveExpanded() {
+  save("expanded", JSON.stringify($("remember").checked ? [...expanded] : []));
+}
+let appVersion = 0, loadingApps = false, changing = false, drag = null;
+let expandFirst = new URLSearchParams(location.search).get("expand") === "1";
+const taskPath = pkg => "/api/apps/tasks/" + encode(pkg);
+const appPath = pkg => "/api/pipeline/apps/" + encode(pkg);
+const sorted = tasks => [...tasks].sort((a,b) => (a.order || 0) - (b.order || 0));
+const enabled = task => task.enabled !== false;
+const inEditor = () => document.querySelector(".editing,.add-input") || drag;
+async function refreshApps(force = false) {
+  if (!force && (inEditor() || loadingApps || changing)) return;
+  const version = ++appVersion;
+  loadingApps = true;
   try {
-    const o = await api("/api/overview", {}, 6000);
-    renderMumu(o.mumu || {});
+    const [config, flows] = await Promise.all([api("/api/pipeline"),api("/api/flows")]);
+    if (version !== appVersion || inEditor()) return;
+    const byPkg = new Map(flows.flows.map(f => [f.pkg, f.tasks || []]));
+    const source = config.apps.length ? config.apps : flows.flows.map(f => ({pkg:f.pkg, name:f.pkg, orphan:true}));
+    appList = source.map(a => ({pkg:a.pkg, name:a.name || a.pkg, enabled:enabled(a), orphan:a.orphan, tasks:sorted(byPkg.get(a.pkg) || [])}));
+    appLoaded = true;
+    if (expandFirst && appList.length) { expanded.add(appList[0].pkg); expandFirst = false; }
+    $("appMessage").hidden = true;
+    renderApps();
+    idleSummary();
   } catch (e) {
-    $("mumuState").textContent = "检测失败";
-    $("mumuDetail").textContent = e.message;
-    $("mumuDot").className = "mumu-dot err";
-  }
+    if (version !== appVersion) return;
+    $("appMessage").hidden = false;
+    $("appMessage").textContent = "无法更新应用与任务，请刷新重试 · " + e.message;
+  } finally { if (version === appVersion) loadingApps = false; }
 }
-
-async function mumuAction(act) {
-  // 2026-10-24 UX 修复：关闭模拟器是破坏性操作（中断所有运行中自动化），补二次确认
-  if (act === "stop" && !confirm("确认关闭 MuMu 模拟器？\n正在运行的自动化会被立即中断。")) return;
-  if (mumuBusy) return;
-  mumuBusy = act;
-  const isAdb = act === "adb";
-  /* 2026-12-03：启动按钮已搬到顶部悬浮栏（btnMumuStartTop），卡片里的旧按钮已移除 */
-  const btn = isAdb ? $("btnMumuAdb") : (act === "start" ? $("btnMumuStartTop") : $("btnMumuStop"));
-  const other = isAdb ? null : (act === "start" ? $("btnMumuStop") : $("btnMumuStartTop"));
-  btn.disabled = true;
-  if (other) other.disabled = true;
-  const busyText = isAdb ? "连接中…" : (act === "start" ? "启动中…" : "关闭中…");
-  const idleText = isAdb ? "连接 adb" : (act === "start" ? "启动模拟器" : "关闭");
-  btn.textContent = busyText;
-  try {
-    const r = await api("/api/mumu/" + (act === "adb" ? "adb_connect" : act), { method: "POST" }, 15000);
-    if (r && r.ok === false) {
-      toast((isAdb ? "连接失败：" : (act === "start" ? "启动失败：" : "关闭失败：")) +
-            (r.detail || r.message || r.error || "未知错误"), "err");
-    } else {
-      if (r && r.state) renderMumu(Object.assign({}, lastMumu || {}, { state: r.state, detail: r.detail || "" }));
-      toast(r.detail || r.msg || (isAdb ? "连接指令已发送" : (act === "start" ? "启动指令已发送" : "关闭指令已发送")),
-            (r && r.adb_ok) || (r && r.state) ? "" : "ok");
-    }
-  } catch (e) {
-    toast((isAdb ? "连接失败：" : (act === "start" ? "启动失败：" : "关闭失败：")) + e.message, "err");
-  } finally {
-    mumuBusy = "";
-    btn.textContent = idleText;
-    renderMumu(lastMumu || {});
-    setTimeout(refreshOverview, 3000); /* 操作后 3 秒自动再探测 */
-  }
+function menu(content) {
+  return `<div class="more"><button class="icon more-btn" aria-label="更多操作" aria-expanded="false">${icon("more")}</button>
+    <div class="dropdown" hidden>${content}</div></div>`;
 }
-
-/* ================= 待手动处理（失败任务） ================= */
-const STATUS_LABEL = { pending: "待处理", handled: "已处理", ignored: "已忽略", retried: "已重试" };
-const ACTION_LABEL = Object.assign({}, STATUS_LABEL, { created: "已创建", cleared: "已清理" });
-/* 87 轮：默认只看待处理记录；「显示历史」开关切换已处理/已忽略记录的可见性 */
-let failShowHistory = false;
-try { failShowHistory = localStorage.getItem("autofw_fail_history") === "1"; } catch (e) { /* localStorage 不可用则忽略 */ }
-async function refreshFailures() {
-  try {
-    const d = await api("/api/failures", {}, 6000);
-    $("failCount").textContent = "（待处理 " + (d.pending || 0) + " / 累计 " + (d.count == null ? "—" : d.count) + "）";   /* P2-3 兜底 */
-    const clearBtn = $("btnClearFail");
-    if (clearBtn) {
-      /* 87 轮修复：只要还有任何记录（含历史）清理按钮就可点——原条件"无待处理就禁用"
-         会让"全部忽略后待处理=0"时清理按钮永久灰掉，记录清不掉 */
-      const hasAny = d.failures && d.failures.length;
-      clearBtn.disabled = !hasAny;
-      clearBtn.title = hasAny ? "归档并清空全部记录（含已处理/已忽略历史，审计保存到 failures_archive.json）"
-                              : "暂无任何记录";
-    }
-    /* 「显示历史」按钮文案随状态切换 */
-    const histBtn = $("btnFailHistory");
-    if (histBtn) {
-      histBtn.textContent = failShowHistory ? "隐藏历史" : "显示历史";
-      histBtn.title = failShowHistory ? "只显示待处理记录" : "显示已处理/已忽略的历史记录";
-    }
-    const box = $("failures");
-    if (!d.failures || !d.failures.length) {
-      box.innerHTML = '<span class="empty">暂无失败任务</span>';
-      return;
-    }
-    /* 87 轮：默认只渲染待处理记录（处理过的不消失数据、只消失在列表外，历史开关可回看） */
-    const visible = d.failures.filter((f) => failShowHistory || f.status === "pending");
-    if (!visible.length) {
-      box.innerHTML = '<span class="empty">暂无待处理记录' + (failShowHistory ? "" : "（可点「显示历史」回看已处理的记录）") + '</span>';
-      return;
-    }
-    box.innerHTML = "";
-    visible.slice(0, 20).forEach((f) => {
-      const row = document.createElement("div");
-      row.className = "fail-row";
-      const tasks = Array.isArray(f.task) ? f.task.join(",") : f.task;
-      row.innerHTML =
-        '<div class="fmain">' +
-          '<span class="ftag ' + esc(f.status) + '">' + esc(STATUS_LABEL[f.status] || f.status) + '</span>' +
-          '<span class="ft">' + esc(f.time) + ' · ' + esc(f.app || "?") + ' · ' + esc(tasks) + '</span>' +
-          '<div class="fr">' + esc(f.reason || "") + '</div>' +
-        '</div>' +
-        '<div class="fops">' +
-          (f.status === "pending" ?
-            '<button class="btn sm ghost" data-a="handled">已处理</button>' +
-            '<button class="btn sm ghost" data-a="ignored">忽略</button>' +
-            '<button class="btn sm ghost" data-a="retried">重试</button>' :
-            '<span class="empty">' + esc(ACTION_LABEL[((f.history && f.history[f.history.length - 1]) || {}).action] || "已处理") + '</span>') +
-        '</div>';
-      row.querySelectorAll("[data-a]").forEach((btn) => {
-        btn.addEventListener("click", async () => {
-          btn.disabled = true;
-          try {
-            await api("/api/failures/" + encodeURIComponent(f.id) + "/mark", {
-              method: "POST",
-              body: JSON.stringify({ action: btn.dataset.a })
-            }, 6000);
-          } catch (e) { toast("操作失败：" + e.message, "err"); }
-          refreshFailures();
-        });
-      });
-      box.appendChild(row);
-    });
-  } catch (e) {
-    $("failures").innerHTML = '<span class="empty" style="color:var(--err)">失败台账加载失败：' + esc(e.message) + "</span>";
-  }
+function appIcon(a) {
+  return `<span class="app-icon">${esc(Array.from(a.name || a.pkg)[0])}<img alt="" loading="lazy" src="/api/app_icon/${encode(a.pkg)}" onerror="this.remove()"></span>`;
 }
-
-/* 「显示历史」开关：切换待处理/全部记录的可见性（记住选择） */
-$("btnFailHistory").addEventListener("click", () => {
-  failShowHistory = !failShowHistory;
-  try { localStorage.setItem("autofw_fail_history", failShowHistory ? "1" : "0"); } catch (e) { /* 忽略 */ }
-  refreshFailures();
-});
-
-/* 一键清理：归档备份后清空【全部】记录（含已处理/已忽略历史，与清理信息按钮同语义） */
-$("btnClearFail").addEventListener("click", async () => {
-  if (!confirm("确认清理全部记录？（含已处理/已忽略历史，服务端先归档到 failures_archive.json 再清空）")) return;
-  const btn = $("btnClearFail");
-  btn.disabled = true;
-  try {
-    const d = await api("/api/failures/clear", { method: "POST" }, 6000);
-    toast("已清理 " + (d.cleared || 0) + " 条记录", "ok");
-  } catch (e) {
-    toast("清理失败：" + e.message, "err");
-  }
-  btn.disabled = false;
-  refreshFailures();
-});
-
-/* ================= 已配置自动化 App 面板 ================= */
-const appState = { expanded: new Set(), tasks: {}, loaded: {}, refreshing: false };
-let dragId = null;
-
-function rowForPkg(pkg) {
-  let out = null;
-  document.querySelectorAll(".app-row").forEach((r) => { if (r.dataset.pkg === pkg) out = r; });
-  return out;
+function taskRow(a, t) {
+  return `<div class="task-row" data-id="${esc(t.id)}">
+    <i class="grip" draggable="true" title="拖动调整顺序">${icon("grip")}</i>
+    <input type="checkbox" aria-label="启用任务 ${esc(t.name)}" ${enabled(t) ? "checked" : ""}>
+    <span class="task-name">${esc(t.name || t.id)}</span>
+    <button class="icon rename-op" data-act="rename" aria-label="重命名任务" title="重命名">${icon("edit")}</button>
+    <span class="task-state"></span>
+    <div class="task-ops row">
+      <button class="runfrom-op" data-act="from">${icon("play")}从此运行</button>
+      <a class="btn" target="_blank" rel="noopener" href="${canvas(a.pkg,t.id)}">画布 ${icon("open")}</a>
+      ${menu('<button data-act="up">上移</button><button data-act="down">下移</button><button class="danger" data-act="delete">删除任务</button>')}
+    </div>
+  </div>`;
 }
-
-async function refreshApps(silent) {
-  if (appState.refreshing) return;
-  appState.refreshing = true;
-  let apps = [];
-  let failMsg = "";
-  try {
-    const p = await api("/api/pipeline", {}, 8000);
-    apps = Array.isArray(p.apps) ? p.apps : [];
-    failMsg = p.error || "";
-  } catch (e) {
-    failMsg = e.message;
-  }
-  if (!apps.length) {
-    /* 兜底：从 /api/flows 列出有 flow 的 pkg */
-    try {
-      const f = await api("/api/flows", {}, 8000);
-      const fl = Array.isArray(f.flows) ? f.flows : [];
-      apps = fl.filter((x) => x && x.pkg).map((x) => ({ pkg: x.pkg, name: x.name || x.pkg, enabled: true, steps: [] }));
-      failMsg = "";
-    } catch (e2) {
-      failMsg = failMsg || e2.message;
-    }
-  }
-  appState.refreshing = false;
-  if (!apps.length && !silent && failMsg) toast("App 列表加载失败：" + failMsg, "err");
-  renderApps(apps);
-}
-
-function renderApps(apps) {
-  apps.forEach((a) => appNameMap.set(a.pkg, a.name || a.pkg));   /* 供日志进度条显示 App 名 */
-  const box = $("appList");
-  $("appCount").textContent = apps.length ? "共 " + apps.length + " 个" : "";
-  if (!apps.length) { box.innerHTML = ""; $("appEmpty").hidden = false; return; }
-  $("appEmpty").hidden = true;
-
-  /* 保留已展开/已加载的任务状态 */
-  const keep = new Map();
-  box.querySelectorAll(".app-row").forEach((row) => {
-    const pkg = row.dataset.pkg;
-    if (apps.some((a) => a.pkg === pkg)) keep.set(pkg, { open: row.classList.contains("open") });
-  });
-
-  box.innerHTML = "";
-  apps.forEach((a) => {
-    const row = document.createElement("div");
-    const wasOpen = !!(keep.get(a.pkg) && keep.get(a.pkg).open);
-    row.className = "app-row" + (wasOpen ? " open" : "");
-    row.dataset.pkg = a.pkg;
-    row.innerHTML =
-      '<div class="app-head">' +
-        '<button class="caret-btn" type="button" title="展开/收起任务" aria-label="展开/收起任务">' + ICON.caret + '</button>' +
-        '<button class="caret-btn plus-btn" type="button" title="增加app任务/操作" aria-label="增加app任务/操作">' + ICON.plus + '</button>' +
-        '<label class="chk app-chk" title="流水线启停：勾选后启动流水线时包含该 App"><input type="checkbox" class="app-enabled"' + (a.enabled !== false ? " checked" : "") + '><span class="box"></span></label>' +
-        '<div class="app-id"><div class="app-name">' + esc(a.name || a.pkg) + '</div><div class="app-pkg">' + esc(a.pkg) + '</div></div>' +
-        '<span class="task-count"></span>' +
-        '<button class="btn primary sm app-run-btn" type="button" title="只运行该 App 下已启用（勾选）的自动化流程">▶ 运行自动化</button>' +
-        '<a class="btn ghost sm flow-link" target="_blank" rel="noopener" href="/flow_editor.html?pkg=' + encodeURIComponent(a.pkg) + '&from=new">' + ICON.open + '图形化编排</a>' +
-        '<button class="btn ghost sm app-del-btn" type="button" title="删除此 App 及所有子任务">' + ICON.trash + ' 删除</button>' +
-      '</div>' +
-      '<div class="app-layer-note app-layer-hint" hidden style="padding:0 14px 8px"></div>' +
-      '<div class="tasks-wrap"><div class="tasks-inner"><div class="task-list"></div></div></div>';
-    row.querySelector(".caret-btn").addEventListener("click", () => toggleApp(row, a));
-    row.querySelector(".app-enabled").addEventListener("change", async (ev) => {
-      const chk = ev.currentTarget;
-      const want = chk.checked;
-      try {
-        const r = await api("/api/pipeline/apps/" + encodeURIComponent(a.pkg) + "/toggle", { method: "POST" }, 8000);
-        if (r && r.ok === false) throw new Error(r.error || r.msg || "切换失败");
-        if (r && typeof r.enabled === "boolean") chk.checked = r.enabled;
-        a.enabled = (r && typeof r.enabled === "boolean") ? r.enabled : want;
-        const noteEl = row.querySelector(".app-layer-note");
-        if (noteEl) {
-          noteEl.textContent = (a.enabled === false
-            ? "该 App 已停用：启动流水线会跳过；下方任务勾选仅影响「运行自动化」。"
-            : "App 已勾选：启动流水线时会包含本 App。任务勾选决定「运行自动化」执行哪些子任务。");
-        }
-        toast((r && r.msg) || (a.enabled ? "已启用 " : "已停用 ") + (a.name || a.pkg), "ok");
-      } catch (e) {
-        chk.checked = !want;
-        toast("App 启停失败：" + e.message, "err");
-      }
-    });
-    row.querySelector(".app-run-btn").addEventListener("click", async (ev) => {
-      const btn = ev.currentTarget;
-      const label = a.name || a.pkg;
-      btn.dataset.orig = btn.dataset.orig || "▶ 运行自动化";
-      let tasks = appState.tasks[a.pkg];
-      if (!tasks) {
-        try {
-          const d0 = await api("/api/apps/tasks/" + encodeURIComponent(a.pkg), {}, 8000);
-          tasks = (d0 && d0.tasks) || [];
-          appState.tasks[a.pkg] = tasks;
-          appState.loaded[a.pkg] = true;
-        } catch (e) { tasks = []; }
-      }
-      const sorted = tasks.slice().sort((x, y) => ((x.order == null ? 0 : x.order) - (y.order == null ? 0 : y.order)));
-      const on = sorted.filter((t) => t && t.enabled !== false);
-      const off = sorted.filter((t) => !t || t.enabled === false);
-      const lines = on.length
-        ? on.map((t, i) => "  " + (i + 1) + ". " + (t.name || t.id)).join("\n")
-        : "  （无已启用任务，启动会被拒绝）";
-      const offLine = off.length ? "\n\n将跳过（未勾选）：" + off.map((t) => t.name || t.id).join("、") : "";
-      const msg = "运行「" + label + "」下已启用的自动化流程？\n" +
-        "（仅该 App 的 run-all，不是顶栏「启动流水线」）\n\n" +
-        "将执行 " + on.length + " 个任务：\n" + lines + offLine + "\n\n确认启动？";
-      if (!confirm(msg)) return;
-      btn.disabled = true;
-      btn.textContent = "启动中…";
-      try {
-        const r = await api("/api/flows/" + encodeURIComponent(a.pkg) + "/run-all", { method: "POST" }, 10000);
-        if (r && r.ok === false) throw new Error(r.error || r.msg || "启动失败");
-        toast((r && r.msg) || ("已启动 " + label), "ok");
-        setTimeout(refresh, 400);
-      } catch (e) {
-        toast("运行启动失败：" + e.message, "err");
-      } finally {
-        btn.disabled = false;
-        btn.textContent = btn.dataset.orig || "▶ 运行自动化";
-        syncRunAllButtons();
-      }
-    });
-    row.querySelector(".app-del-btn").addEventListener("click", async () => {
-      if (!confirm('确认删除「' + (a.name || a.pkg) + '」？\n此操作将同时删除该 App 下的所有子任务，不可恢复。')) return;
-      try {
-        const r = await api("/api/pipeline/apps/" + encodeURIComponent(a.pkg), { method: "DELETE" }, 8000);
-        if (r && r.ok === false) throw new Error(r.error || "删除失败");
-        toast("已删除 " + (a.name || a.pkg), "ok");
-        refreshApps(true);
-      } catch (e) {
-        toast("删除失败：" + e.message, "err");
-      }
-    });
-    row.querySelector(".plus-btn").addEventListener("click", async () => {
-      /* 点击“＋”直接新增一个子任务（自动命名 新任务N），展开列表并刷新 */
-      try {
-        let n = 1;
-        try {
-          const d0 = await api("/api/apps/tasks/" + encodeURIComponent(a.pkg), {}, 8000);
-          const ts = Array.isArray(d0 && d0.tasks) ? d0.tasks : [];
-          const names = new Set(ts.map((t) => t.name));
-          n = ts.length + 1;
-          while (names.has("新任务" + n)) n++;
-        } catch (e0) { /* 取不到列表就用默认序号 */ }
-        const name = "新任务" + n;
-        const rr = await api("/api/apps/tasks/" + encodeURIComponent(a.pkg) + "/add", {
-          method: "POST", body: JSON.stringify({ name })
-        }, 8000);
-        if (rr && rr.ok === false) throw new Error(rr.message || rr.error || "添加失败");
-        toast("已添加任务「" + name + "」，点名称旁的铅笔可重命名", "ok");
-        const r = rowForPkg(a.pkg) || row;
-        if (!r.classList.contains("open")) r.classList.add("open");
-        await loadTasks(r, a.pkg, true);
-      } catch (e) {
-        toast("添加失败：" + e.message, "err");
-      }
-    });
-    const noteEl = row.querySelector(".app-layer-note");
-    if (noteEl) {
-      noteEl.textContent = (a.enabled === false
-        ? "该 App 已停用：启动流水线会跳过；下方任务勾选仅影响「运行自动化」。"
-        : "App 已勾选：启动流水线时会包含本 App。任务勾选决定「运行自动化」执行哪些子任务。");
-      noteEl.hidden = !wasOpen;
-    }
-    if (wasOpen) {
-      if (appState.loaded[a.pkg]) renderTasks(row, a.pkg, appState.tasks[a.pkg] || []);
-      else loadTasks(row, a.pkg);
-    }
-    box.appendChild(row);
-  });
-}
-
-function toggleApp(row, a) {
-  const willOpen = !row.classList.contains("open");
-  row.classList.toggle("open", willOpen);
-  if (willOpen) {
-    if (appState.loaded[a.pkg]) renderTasks(row, a.pkg, appState.tasks[a.pkg] || []);
-    else loadTasks(row, a.pkg);
-  }
-  const note = row.querySelector(".app-layer-note");
-  if (note) note.hidden = !willOpen;
-}
-
-async function loadTasks(row, pkg, force) {
-  const list = row.querySelector(".task-list");
-  if (!force && appState.loaded[pkg]) { renderTasks(row, pkg, appState.tasks[pkg] || []); return; }
-  list.innerHTML = '<div class="task-hint">任务加载中…</div>';
-  let tasks = [];
-  try {
-    const r = await api("/api/apps/tasks/" + encodeURIComponent(pkg), {}, 8000);
-    if (r && Array.isArray(r.tasks)) tasks = r.tasks;
-    else if (r && r.ok === false) throw new Error(r.message || r.error || "任务接口返回错误");
-    else if (r && r.error) throw new Error(r.error);
-    else throw new Error("任务接口响应格式异常");
-  } catch (e) {
-    appState.loaded[pkg] = false;
-    list.innerHTML = '<div class="task-hint err">任务列表加载失败：' + esc(e.message) + '</div>';
-    appendAddRow(list, pkg);
-    return;
-  }
-  appState.tasks[pkg] = tasks;
-  appState.loaded[pkg] = true;
-  renderTasks(row, pkg, tasks);
-}
-
-function enabledCount(tasks) {
-  return (tasks || []).filter((t) => t && t.enabled !== false).length;
-}
-
-function renderTasks(row, pkg, tasks) {
-  const list = row.querySelector(".task-list");
-  const sorted = tasks.slice().sort((a, b) => ((a.order == null ? 0 : a.order) - (b.order == null ? 0 : b.order)));
-  list.innerHTML = "";
-  if (!sorted.length) list.innerHTML = '<div class="task-hint">暂无任务</div>';
-  const bar = document.createElement("div");
-  bar.className = "task-toolbar";
-  bar.innerHTML =
-    '<button type="button" data-bulk="all" title="勾选全部任务">全选</button>' +
-    '<button type="button" data-bulk="none" title="取消全部任务勾选">全不选</button>' +
-    '<span class="hint">启用 ' + enabledCount(sorted) + " / " + sorted.length + ' · 勾选后才会被「运行自动化」执行</span>';
-  bar.querySelector('[data-bulk="all"]').addEventListener("click", () => bulkToggleTasks(pkg, row, true));
-  bar.querySelector('[data-bulk="none"]').addEventListener("click", () => bulkToggleTasks(pkg, row, false));
-  if (sorted.length) list.appendChild(bar);
-  sorted.forEach((t) => {
-    const el = taskRowEl(pkg, t);
-    list.appendChild(el);
-    bindTaskDnD(el, pkg);
-  });
-  const cnt = row.querySelector(".task-count");
-  cnt.textContent = sorted.length
-    ? (enabledCount(sorted) + "/" + sorted.length + " 启用")
-    : "";
-  cnt.title = "已启用子任务 / 总任务（运行自动化只跑已启用的）";
-  const link = row.querySelector(".flow-link");
-  const def = sorted.find((t) => t.enabled) || sorted[0];
-  if (def && def.id != null) {
-    link.href = "/flow_editor.html?pkg=" + encodeURIComponent(pkg) + "&task=" + encodeURIComponent(def.id) + "&from=new";
-  }
-  appendAddRow(list, pkg);
-}
-
-async function bulkToggleTasks(pkg, row, enable) {
-  const tasks = appState.tasks[pkg] || [];
-  let ok = 0, fail = 0;
-  for (const t of tasks) {
-    const want = !!enable;
-    if ((t.enabled !== false) === want) { ok++; continue; }
-    try {
-      const r = await api("/api/apps/tasks/" + encodeURIComponent(pkg) + "/toggle", {
-        method: "POST", body: JSON.stringify({ id: t.id, enabled: want })
-      }, 8000);
-      if (r && r.ok === false) fail++;
-      else { t.enabled = want; ok++; }
-    } catch (e) { fail++; }
-  }
-  toast((enable ? "已全选 " : "已全不选 ") + ok + " 个任务" + (fail ? "，失败 " + fail : ""), fail ? "err" : "ok");
-  await loadTasks(row, pkg, true);
-}
-
-function taskRowEl(pkg, t) {
+function makeRow(a) {
   const row = document.createElement("div");
-  row.className = "task-row";
-  row.dataset.id = String(t.id);
-  row.innerHTML =
-    '<span class="grip" title="拖拽排序">' + ICON.grip + '</span>' +
-    '<label class="chk" title="启用/停用"><input type="checkbox"' + (t.enabled ? " checked" : "") + '><span class="box"></span></label>' +
-    '<span class="task-name">' + esc(t.name || t.id) + '</span>' +
-    '<button class="op rename-op" type="button" title="重命名" data-act="rename">' + ICON.pencil + '</button>' +
-    '<div class="task-ops">' +
-      '<button class="btn ghost sm runfrom-op runfrom-text" type="button" title="从此任务开始运行本 App 流水线（含本任务及其后启用任务）" data-act="runfrom">▶ 从此运行</button>' +
-      '<a class="op" title="图形化编辑" target="_blank" rel="noopener" href="/flow_editor.html?pkg=' + encodeURIComponent(pkg) + '&task=' + encodeURIComponent(t.id) + '&from=new">' + ICON.open + '</a>' +
-      '<button class="op danger" type="button" title="删除" data-act="delete">' + ICON.trash + '</button>' +
-    '</div>';
-  const chk = row.querySelector("input");
-  chk.addEventListener("change", () => toggleTask(pkg, t, chk));
-  row.querySelector('[data-act="rename"]').addEventListener("click", () => startRename(row, pkg, t));
-  row.querySelector('[data-act="delete"]').addEventListener("click", () => deleteTask(pkg, t));
-  row.querySelector('[data-act="runfrom"]').addEventListener("click", () => runFromTask(pkg, t));
+  row.className = "app-row";
+  row.dataset.pkg = a.pkg;
+  const tasks = a.tasks, count = tasks.filter(enabled).length;
+  const first = tasks.find(enabled) || tasks[0];
+  row.innerHTML = `<div class="app-head">
+    <div class="row">
+      <button class="icon caret-btn" data-act="expand" aria-label="展开或收起 ${esc(a.name)}">${icon("down")}</button>
+      <input type="checkbox" class="app-enabled" aria-label="将 ${esc(a.name)} 纳入流水线"
+        title="${a.orphan ? "请在流水线编排中添加此应用" : "勾选后启动流水线将包含此应用"}" ${a.orphan ? "disabled" : a.enabled ? "checked" : ""}>
+    </div>
+    <div class="app-id row" data-act="expand" title="${esc(a.pkg)}">${appIcon(a)}
+      <div><div class="app-name">${esc(a.name)}</div><div class="app-pkg">${esc(a.orphan ? "未纳入流水线" : a.pkg)}</div></div>
+    </div>
+    <span class="task-count" title="已启用任务 / 全部任务">${count} / ${tasks.length}</span>
+    <div class="actions row">
+      <button class="soft app-run-btn" data-act="run">${icon("play")}运行此应用</button>
+      <a class="btn flow-link" target="_blank" rel="noopener" href="${canvas(a.pkg,first?.id)}" title="图形化编排">${icon("edit")}编辑</a>
+      ${menu('<button class="plus-btn" data-act="quick">快速添加任务</button>' +
+        (a.orphan ? "" : '<button class="danger app-del-btn" data-act="remove">移出流水线</button>'))}
+    </div>
+  </div>
+  <div class="task-list">
+    ${tasks.length ? `<div class="task-toolbar">
+      <span class="hint">勾选要执行的任务（${count}/${tasks.length}）</span>
+      <button class="link" data-act="all">全部启用</button>
+      <button class="link" data-act="none">全部停用</button></div>` :
+      '<div class="task-hint">暂未添加任务</div>'}
+    ${tasks.map(t => taskRow(a,t)).join("")}
+    <div class="add-row"><button class="link add-btn" data-act="add">${icon("plus")}添加任务</button></div>
+  </div>`;
   return row;
 }
-
-/* 70 轮：从子任务开始运行本 App 流水线（from_task 起跑启用任务）。
- * 确认框列出将执行的任务清单（含本任务），确认后走 run-all（from_task 语义后端过滤）。
- * 95 轮：启动成功后不自动打开画布（直接运行，不跳转）。 */
-async function runFromTask(pkg, t) {
-  if (runAllUi.running) { toast("批量执行进行中，请先停止", "err"); return; }
-  let list = [];
-  try {
-    const d = await api("/api/apps/tasks/" + encodeURIComponent(pkg), {}, 6000);
-    const all = (d && d.tasks) || [];
-    list = all.filter(x => x.enabled !== false)
-      .sort((a, b) => ((a.order == null ? 0 : a.order) - (b.order == null ? 0 : b.order)));
-    const idx = list.findIndex(x => String(x.id) === String(t.id));
-    if (idx < 0) { toast("起始任务不存在或未启用：「" + (t.name || t.id) + "」", "err"); return; }
-    list = list.slice(idx);
-  } catch (e) {
-    toast("读取任务清单失败：" + e.message, "err"); return;
-  }
-  const names = list.map(x => "· " + (x.name || x.id)).join("\n");
-
-  const head = "从「" + (t.name || t.id) + "」开始运行本 App 流水线（共 " + list.length + " 个任务）：";
-  if (!confirm(head + "\n" + names)) return;
-
-  try {
-    const r = await api("/api/flows/" + encodeURIComponent(pkg) + "/run-all", {
-      method: "POST", body: JSON.stringify({ from_task: String(t.id) })
-    }, 10000);
-    if (r && r.ok === false) { toast(r.error || "启动失败", "err"); return; }
-    // 95 轮：启动后不再自动打开画布（直接运行，不跳转；需要看画面时手动点「查看画布」）
-    toast("已从「" + (t.name || t.id) + "」开始批量执行（共 " + list.length + " 个任务）", "ok");
-    refresh();
-  } catch (e) {
-    toast("启动失败：" + e.message, "err");
+function renderApps() {
+  const box = $("appList");
+  const old = new Map(all(".app-row",box).map(row => [row.dataset.pkg,row]));
+  appList.forEach((a,index) => {
+    let row = old.get(a.pkg);
+    old.delete(a.pkg);
+    const key = JSON.stringify(a);
+    if (!row || row._snapshot !== key) {
+      const next = makeRow(a);
+      next._snapshot = key;
+      if (row) row.replaceWith(next);
+      row = next;
+    }
+    if (row !== box.children[index]) box.insertBefore(row,box.children[index] || null);
+  });
+  old.forEach(row => row.remove());
+  $("appCount").textContent = appList.length;
+  $("appEmpty").hidden = !!appList.length;
+  $("columns").hidden = !appList.length;
+  filterApps();
+  syncButtons();
+}
+const collapsedMatches = new Set();
+function filterApps() {
+  const query = $("appSearch").value.trim().toLowerCase(), scope = $("scope").value;
+  let matches = 0;
+  all(".app-row").forEach((row,i) => {
+    const a = appList[i], match = x => String(x).toLowerCase().includes(query);
+    const taskMatch = query && a.tasks.some(t => match(t.name || t.id));
+    const on = !a.orphan && a.enabled;
+    row.hidden = (scope !== "all" && on !== (scope === "on")) || !(match(a.name) || match(a.pkg) || taskMatch);
+    if (!row.hidden) matches++;
+    const open = expanded.has(a.pkg) || (!!taskMatch && !collapsedMatches.has(a.pkg));
+    row.classList.toggle("open", open);
+    row.querySelector(".caret-btn").setAttribute("aria-expanded", open);
+    all(".task-row",row).forEach((r,j) => r.hidden = !!taskMatch && !match(a.name) && !match(a.pkg) && !match(a.tasks[j].name || a.tasks[j].id));
+    // 搜索时保留完整列表的批量操作语义，避免误改未显示的任务。
+    const partial = !!row.querySelector(".task-row[hidden]");
+    const bar = row.querySelector(".task-toolbar");
+    if (bar) bar.hidden = partial;
+    all(".grip,[data-act=up],[data-act=down]",row).forEach(el => el.hidden = partial);
+  });
+  $("noResults").hidden = !appList.length || !!matches;
+}
+$("appSearch").oninput = () => { collapsedMatches.clear(); filterApps(); };
+$("scope").onchange = filterApps;
+$("resetFilter").onclick = () => {
+  $("appSearch").value = ""; $("scope").value = "all"; filterApps();
+};
+function closeMenus(except) {
+  for (const button of all('.more-btn[aria-expanded="true"]')) {
+    if (button === except) continue;
+    button.setAttribute("aria-expanded",false);
+    button.nextElementSibling.hidden = true;
   }
 }
-
-async function toggleTask(pkg, t, chk) {
+document.addEventListener("click", e => {
+  if (!e.target.closest("#navToggle")) nav(false);
+  const btn = e.target.closest(".more-btn");
+  closeMenus(btn);
+  if (!btn) return;
+  btn.nextElementSibling.hidden = !btn.nextElementSibling.hidden;
+  btn.setAttribute("aria-expanded",!btn.nextElementSibling.hidden);
+});
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape") return;
+  nav(false);
+  document.querySelector('.more-btn[aria-expanded="true"]')?.focus();
+  closeMenus();
+  if ($("logs").classList.contains("zoom")) { zoom(false); $("zoomLog").focus(); }
+});
+function context(el) {
+  const row = el.closest(".app-row"), task = el.closest(".task-row");
+  const a = appList.find(app => app.pkg === row.dataset.pkg);
+  return {row, task, a, t:task && a.tasks.find(item => String(item.id) === task.dataset.id)};
+}
+async function change(action, rollback) {
+  if (changing) { rollback?.(); return; }
+  changing = true;
+  appVersion++;
+  loadingApps = false;
+  $("appList").inert = true;
+  try {
+    const msg = await action();
+    if (msg) toast(msg);
+  } catch (e) {
+    rollback?.();
+    toast(e.message,"err");
+  } finally {
+    await refreshApps(true);
+    changing = false;
+    $("appList").inert = false;
+  }
+}
+$("appList").onchange = e => {
+  const chk = e.target;
+  if (chk.type !== "checkbox") return;
+  if (inEditor()) { chk.checked = !chk.checked; return toast("请先完成当前编辑"); }
+  const {a,t} = context(chk);
   const want = chk.checked;
-  try {
-    const r = await api("/api/apps/tasks/" + encodeURIComponent(pkg) + "/toggle", {
-      method: "POST", body: JSON.stringify({ id: t.id, enabled: want })
-    }, 8000);
-    if (r && r.ok === false) throw new Error(r.message || r.error || "切换失败");
-    t.enabled = want;
-  } catch (e) {
-    chk.checked = !want;
-    toast("任务启停失败：" + e.message, "err");
-  }
-}
-
-function startRename(row, pkg, t) {
-  if (row.classList.contains("editing")) return;
-  row.classList.add("editing");
-  const nm = row.querySelector(".task-name");
-  const input = document.createElement("input");
-  input.className = "rename-input";
-  input.value = t.name || "";
-  input.maxLength = 40;
-  nm.replaceWith(input);
+  change(async () => {
+    if (t) await post(taskPath(a.pkg) + "/toggle", {id:t.id,enabled:want});
+    else await post(appPath(a.pkg) + "/toggle");
+    return (want ? "已启用 " : "已停用 ") + (t?.name || a.name);
+  }, () => chk.checked = !want);
+};
+function editTask(el, a, t) {
+  if (el.classList.contains("editing")) return;
+  const previous = el.innerHTML;
+  $("appSearch").disabled = $("scope").disabled = true;
+  el.classList.add("editing");
+  el.innerHTML = `<input class="${t ? "rename-input" : "add-input"}" aria-label="任务名称" placeholder="任务名称" maxlength="40">
+    <button class="primary ok-btn">确定</button><button class="cancel-btn">取消</button>`;
+  const input = el.querySelector("input");
+  input.value = t?.name || "";
   input.focus(); input.select();
-  let done = false;
-  const commit = async (save) => {
-    if (done) return;
-    done = true;
-    if (!save) { row.classList.remove("editing"); input.replaceWith(nm); return; }
-    const name = input.value.trim();
-    if (!name) { row.classList.remove("editing"); input.replaceWith(nm); toast("任务名不能为空", "err"); return; }
-    input.disabled = true;
-    try {
-      const r = await api("/api/apps/tasks/" + encodeURIComponent(pkg) + "/rename", {
-        method: "POST", body: JSON.stringify({ id: t.id, name })
-      }, 8000);
-      if (r && r.ok === false) throw new Error(r.message || r.error || "改名失败");
-      t.name = name;
-      nm.textContent = name;
-      input.replaceWith(nm);
-      toast("已改名", "ok");
-    } catch (e) {
-      input.replaceWith(nm);
-      toast("改名失败：" + e.message, "err");
-    }
-    row.classList.remove("editing");
+  const close = () => {
+    $("appSearch").disabled = $("scope").disabled = false;
+    el.classList.remove("editing");
+    el.innerHTML = previous;
+    syncButtons();
   };
-  input.addEventListener("keydown", (e) => { if (e.key === "Enter") commit(true); if (e.key === "Escape") commit(false); });
-  input.addEventListener("blur", () => commit(true));
+  const submit = () => {
+    const name = input.value.trim();
+    if (!name) { toast("请输入任务名称","err"); return; }
+    close();
+    change(async () => {
+      await post(taskPath(a.pkg) + (t ? "/rename" : "/add"), t ? {id:t.id,name} : {name});
+      return t ? "任务已重命名" : "已添加任务";
+    });
+  };
+  el.querySelector(".ok-btn").onclick = submit;
+  el.querySelector(".cancel-btn").onclick = close;
+  input.onkeydown = e => {
+    if (e.isComposing) return;
+    if (e.key === "Enter") submit();
+    if (e.key === "Escape") close();
+  };
 }
-
-async function deleteTask(pkg, t) {
-  if (!confirm('确认删除任务“' + (t.name || t.id) + '”？')) return;
-  try {
-    const r = await api("/api/apps/tasks/" + encodeURIComponent(pkg) + "/delete", {
-      method: "POST", body: JSON.stringify({ id: t.id })
-    }, 8000);
-    if (r && r.ok === false) throw new Error(r.message || r.error || "删除失败");
-    toast("已删除", "ok");
-    const row = rowForPkg(pkg);
-    if (row) loadTasks(row, pkg, true);
-  } catch (e) {
-    toast("删除失败：" + e.message, "err");
+async function runApp(a,t) {
+  const {tasks} = await api(taskPath(a.pkg));
+  const list = sorted(tasks).filter(enabled);
+  const start = t ? list.findIndex(x => x.id === t.id) : 0;
+  if (start < 0 || !list.length) throw Error("请先启用要运行的任务");
+  const selected = list.slice(start);
+  const names = selected.map((x,i) => (i+1) + ". " + (x.name || x.id)).join("\n");
+  if (!confirm(`仅运行「${a.name}」的以下 ${selected.length} 个任务？\n\n${names}`)) return;
+  return post("/api/flows/" + encode(a.pkg) + "/run-all",t ? {from_task:t.id} : {});
+}
+function reorder(a,from,to) {
+  if (from === to || to < 0 || to >= a.tasks.length) return;
+  const ids = a.tasks.map(t => t.id);
+  ids.splice(to,0,ids.splice(from,1)[0]);
+  change(async () => {
+    await post(taskPath(a.pkg) + "/order",{ids});
+    return "任务顺序已保存";
+  });
+}
+$("appList").onclick = e => {
+  const target = e.target.closest("[data-act]");
+  if (!target || changing) return;
+  const {row,task,a,t} = context(target), act = target.dataset.act;
+  if (act === "expand") {
+    if (row.querySelector(".editing")) return toast("请先完成当前编辑");
+    if (row.classList.contains("open")) { expanded.delete(a.pkg); collapsedMatches.add(a.pkg); }
+    else { expanded.add(a.pkg); collapsedMatches.delete(a.pkg); }
+    saveExpanded(); filterApps();
+    return;
   }
-}
-
-function appendAddRow(list, pkg) {
-  const bar = document.createElement("div");
-  bar.className = "add-row";
-  bar.innerHTML = '<button class="btn ghost sm add-btn" type="button">' + ICON.plus + '添加任务</button>';
-  bar.querySelector(".add-btn").addEventListener("click", () => {
-    bar.innerHTML =
-      '<input class="add-input" placeholder="任务名称，如：日常签到" maxlength="40">' +
-      '<button class="btn primary sm ok-btn" type="button">确定</button>' +
-      '<button class="btn ghost sm cancel-btn" type="button">取消</button>';
-    const inp = bar.querySelector(".add-input");
-    const ok = bar.querySelector(".ok-btn");
-    const cancel = bar.querySelector(".cancel-btn");
-    inp.focus();
-    let busy = false;
-    const submit = async () => {
-      if (busy) return;
-      const name = inp.value.trim();
-      if (!name) { toast("请输入任务名称", "err"); return; }
-      busy = true;
-      ok.disabled = true; ok.textContent = "添加中…";
-      try {
-        const r = await api("/api/apps/tasks/" + encodeURIComponent(pkg) + "/add", {
-          method: "POST", body: JSON.stringify({ name })
-        }, 8000);
-        if (r && r.ok === false) throw new Error(r.message || r.error || "添加失败");
-        toast("任务已添加", "ok");
-        const row = rowForPkg(pkg);
-        if (row) {
-          if (!row.classList.contains("open")) row.classList.add("open");
-          loadTasks(row, pkg, true);
-        } else {
-          appendAddRow(list, pkg);
-        }
-      } catch (e) {
-        busy = false;
-        ok.disabled = false; ok.textContent = "确定";
-        toast("添加失败：" + e.message, "err");
-      }
-    };
-    ok.addEventListener("click", submit);
-    cancel.addEventListener("click", () => { bar.innerHTML = ""; appendAddRow(list, pkg); });
-    inp.addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); if (e.key === "Escape") cancel.click(); });
-  });
-  list.appendChild(bar);
-}
-
-/* 拖拽排序（HTML5 DnD，仅拖拽手柄可拖动）。
-   67 轮：插入位置用高亮横线指示（两任务之间），替代旧的"被经过行整行高亮"；
-   横线位置按鼠标在行内上半/下半判定，所见即松手后的插入位置。 */
-let dropLineEl = null;
-function dropLine() {
-  if (!dropLineEl) { dropLineEl = document.createElement("div"); dropLineEl.className = "drop-line"; document.body.appendChild(dropLineEl); }
-  return dropLineEl;
-}
-function hideDropLine() { if (dropLineEl) dropLineEl.style.display = "none"; }
-function showDropLine(list, beforeEl) {
-  const line = dropLine();
-  let x, y, w;
-  if (beforeEl) {
-    const r = beforeEl.getBoundingClientRect();
-    x = r.left; y = r.top; w = r.width;
-  } else {
-    // 列表末尾：最后一行（或 add-row）的下缘
-    const rows = [...list.querySelectorAll(".task-row")].filter((r) => r.dataset.id !== dragId);
-    const last = rows.length ? rows[rows.length - 1] : list.querySelector(".add-row");
-    if (!last) { hideDropLine(); return; }
-    const r = last.getBoundingClientRect();
-    x = r.left; y = r.bottom; w = r.width;
+  if (act === "run" || act === "from") return command(() => runApp(a,t));
+  if (act === "rename" || act === "add") {
+    if (inEditor()) return toast("请先完成当前编辑");
+    return editTask(task || target.closest(".add-row"),a,t);
   }
-  line.style.left = (x - 3) + "px";
-  line.style.top = (y - 1.25) + "px";
-  line.style.width = (w + 6) + "px";
-  line.style.display = "block";
-}
-function bindTaskDnD(row, pkg) {
-  const grip = row.querySelector(".grip");
-  grip.addEventListener("mousedown", () => { row.draggable = true; });
-  row.addEventListener("dragstart", (e) => {
-    dragId = row.dataset.id;
-    e.dataTransfer.effectAllowed = "move";
-    try { e.dataTransfer.setData("text/plain", row.dataset.id); } catch (err) {}
-    row.classList.add("dragging");
-  });
-  row.addEventListener("dragend", () => {
-    row.draggable = false;
-    row.classList.remove("dragging");
-    hideDropLine();
-    dragId = null;
-  });
-  const list = row.parentElement;
-  row.addEventListener("dragover", (e) => {
-    if (!dragId || dragId === row.dataset.id) return;
-    e.preventDefault(); e.dataTransfer.dropEffect = "move";
-    // 上半/下半判定：线画在该行上缘或下缘（所见即所得）
-    const r = row.getBoundingClientRect();
-    const before = (e.clientY - r.top) < r.height / 2;
-    if (before) return showDropLine(list, row);          // 上半 → 该行上缘
-    const next = row.nextElementSibling;                   // 下半 → 该行下缘（= next 的上缘）
-    if (next && next.classList && next.classList.contains("add-row")) return showDropLine(list, null);
-    if (next && next.classList && next.classList.contains("task-row")) return showDropLine(list, next);
-    showDropLine(list, null);
-  });
-  list.addEventListener("dragover", (e) => {
-    if (!dragId) return;
-    e.preventDefault();
-    // 悬浮在列表空白处（行间 gap / 内边距）：找最近行判定，找不到按末尾处理
-    const overRow = e.target.closest ? e.target.closest(".task-row") : null;
-    if (!overRow && !e.target.closest(".add-row")) showDropLine(list, null);
-  });
-  list.addEventListener("drop", (e) => {
-    e.preventDefault();
-    const id = dragId; dragId = null;
-    hideDropLine();
-    if (!id) return;
-    const src = findTaskRow(list, id);
-    if (!src) return;
-    // 与指示线同语义：按鼠标坐标定位插入点（elementFromPoint 兼容 e.target 为 list 自身的
-    // 情形——真实浏览器 drop 的 target 可能是行内子元素或 list 空白，统一用坐标判定更稳）
-    const overRow = (() => {
-      const el = document.elementFromPoint(e.clientX, e.clientY);
-      return el ? el.closest(".task-row") : null;
-    })();
-    if (overRow && overRow !== src) {
-      const r = overRow.getBoundingClientRect();
-      const before = (e.clientY - r.top) < r.height / 2;
-      const ref = before ? overRow : overRow.nextElementSibling;
-      if (ref && ref.classList && ref.classList.contains("add-row")) list.insertBefore(src, ref);
-      else if (ref && ref !== src) list.insertBefore(src, ref);
-      else list.insertBefore(src, null); // 末尾（append）
-    } else {
-      const bar = list.querySelector(".add-row");
-      if (bar) list.insertBefore(src, bar); else list.appendChild(src);
+  if (inEditor()) return toast("请先完成当前编辑");
+  if (act === "up" || act === "down") {
+    const index = a.tasks.indexOf(t);
+    return reorder(a,index,index + (act === "up" ? -1 : 1));
+  }
+  if (act === "remove" && !confirm("确认将「" + a.name + "」移出流水线？已有任务文件会保留。")) return;
+  if (act === "delete" && !confirm("确定删除任务「" + t.name + "」？")) return;
+  change(async () => {
+    const path = taskPath(a.pkg);
+    if (act === "remove") {
+      await api(appPath(a.pkg),{method:"DELETE"});
+      expanded.delete(a.pkg); saveExpanded();
+      return "已移出流水线";
     }
-    commitOrder(list, pkg);
+    if (act === "delete") { await post(path + "/delete",{id:t.id}); return "已删除任务"; }
+    if (act === "quick") {
+      let n = a.tasks.length + 1;
+      while (a.tasks.some(x => x.name === "新任务" + n)) n++;
+      await post(path + "/add",{name:"新任务" + n});
+      expanded.add(a.pkg); saveExpanded();
+      return "已添加新任务" + n;
+    }
+    const want = act === "all";
+    let failed = 0;
+    for (const item of a.tasks.filter(item => enabled(item) !== want)) {
+      try { await post(path + "/toggle",{id:item.id,enabled:want}); }
+      catch { failed++; }
+    }
+    if (failed) throw Error(failed + " 个任务切换失败");
+    return want ? "已全部启用" : "已全部停用";
   });
-}
+};
 
-function findTaskRow(list, id) {
-  let out = null;
-  list.querySelectorAll(".task-row").forEach((r) => { if (r.dataset.id === id) out = r; });
-  return out;
+// 仅允许在同一应用的完整任务列表内排序。
+const line = document.createElement("div");
+line.className = "drop-line";
+line.hidden = true;
+document.body.append(line);
+function endDrag() {
+  drag?.task.classList.remove("dragging");
+  line.hidden = true;
+  drag = null;
 }
-
-async function commitOrder(list, pkg) {
-  const ids = [];
-  list.querySelectorAll(".task-row").forEach((r) => ids.push(r.dataset.id));
-  try {
-    const r = await api("/api/apps/tasks/" + encodeURIComponent(pkg) + "/order", {
-      method: "POST", body: JSON.stringify({ ids })
-    }, 8000);
-    if (r && r.ok === false) throw new Error(r.message || r.error || "排序保存失败");
-    toast("任务顺序已保存", "ok");
-    const cur = appState.tasks[pkg] || [];
-    appState.tasks[pkg] = ids.map((id) => cur.find((t) => String(t.id) === id)).filter(Boolean);
-  } catch (e) {
-    toast("排序失败：" + e.message, "err");
-    const row = rowForPkg(pkg);
-    if (row) loadTasks(row, pkg, true);
+$("appList").ondragstart = e => {
+  if (!e.target.closest(".grip") || inEditor()) { e.preventDefault(); return; }
+  drag = context(e.target);
+  e.dataTransfer.setData("text/plain",drag.t.id);
+  e.dataTransfer.effectAllowed = "move";
+  drag.task.classList.add("dragging");
+};
+$("appList").ondragend = endDrag;
+function dropTarget(e) {
+  const over = e.target.closest(".task-row");
+  if (!drag || !over || !drag.row.contains(over) || drag.task === over) { line.hidden = true; return; }
+  e.preventDefault();
+  const r = over.getBoundingClientRect();
+  const before = e.clientY < r.top + r.height/2;
+  line.hidden = false;
+  line.style.cssText = `left:${r.left}px;top:${before ? r.top : r.bottom}px;width:${r.width}px`;
+  const {a,t} = context(over);
+  const from = a.tasks.indexOf(drag.t), at = a.tasks.indexOf(t);
+  if (e.type === "drop") {
+    endDrag();
+    reorder(a,from,at + (before ? 0 : 1) - (from < at ? 1 : 0));
   }
 }
+$("appList").ondragover = $("appList").ondrop = dropTarget;
 
-/* ================= 扫描设备应用 ================= */
-async function scanDeviceApps() {
-  const btn = $("btnScanApps");
+// 设备扫描
+$("btnScanApps").onclick = async () => {
+  if (inEditor()) return toast("请先完成当前编辑");
+  const btn = $("btnScanApps"), original = btn.innerHTML;
   btn.disabled = true; btn.textContent = "扫描中…";
   try {
-    const r = await api("/api/scan_device_apps", {}, 30000);
-    if (!r || r.ok === false) throw new Error((r && r.error) || "扫描失败");
-    if (!r.apps || !r.apps.length) { toast("未扫描到第三方应用（请确认 MuMu 已启动）", "err"); return; }
-    showScanModal(r.apps);
-  } catch (e) {
-    toast("扫描失败：" + e.message, "err");
-  } finally {
-    btn.disabled = false; btn.textContent = "扫描设备应用";
-  }
-}
-async function showScanModal(apps) {
-  const existing = new Set();
-  try {
-    const cfg = await api("/api/overview", {}, 8000);
-    (cfg.apps || []).forEach((a) => existing.add(a.pkg));
-  } catch (e) {}
-  const m = document.createElement("div");
-  m.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,0.3);z-index:300;display:flex;align-items:center;justify-content:center";
-  const card = document.createElement("div");
-  card.style.cssText = "background:var(--card);border-radius:14px;max-width:520px;width:90%;max-height:70vh;overflow-y:auto;padding:24px;box-shadow:0 12px 40px rgba(0,0,0,0.15)";
-  let html = '<h3 style="margin:0 0 12px;font-size:16px">扫描到 ' + apps.length + ' 个应用</h3>';
-  html += '<div style="font-size:12px;color:var(--ink-3);margin-bottom:10px">勾选要添加到自动化目录的应用（已添加的标记为灰色）</div>';
-  html += '<input type="text" id="scanSearch" placeholder="搜索应用名或包名…" style="width:100%;padding:6px 10px;border:1.5px solid var(--line-2);border-radius:8px;font:inherit;font-size:12.5px;margin-bottom:10px;outline:none">';
-  html += '<div id="scanList">';
-  apps.forEach((a) => {
-    const has = existing.has(a.pkg);
-    html += '<label style="display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;cursor:' + (has ? "default" : "pointer") + ';background:' + (has ? "rgba(44,47,42,0.04)" : "transparent") + '" class="scan-item" data-pkg="' + esc(a.pkg) + '">';
-    html += '<img src="/api/app_icon/' + encodeURIComponent(a.pkg) + '" style="width:32px;height:32px;border-radius:7px;flex:none" onerror="this.style.display=\'none\'">';
-    html += '<input type="checkbox"' + (has ? " disabled" : "") + ' data-pkg="' + esc(a.pkg) + '" data-name="' + esc(a.name) + '">';
-    html += '<div style="flex:1"><div style="font-size:13.5px;font-weight:' + (has ? "400" : "500") + ';color:' + (has ? "var(--ink-3)" : "var(--ink)") + '">' + esc(a.name) + (a.category === "game" ? ' <span style="font-size:10px;padding:1px 6px;border-radius:999px;background:rgba(94,139,110,0.14);color:#5E8B6E;margin-left:4px">游戏</span>' : "") + (has ? ' <span style="font-size:12px;color:var(--ok)">✓ 已添加</span>' : "") + '</div>';
-    html += '<div style="font-size:11.5px;color:var(--ink-3);font-family:var(--mono)">' + esc(a.pkg) + (a.version ? ' · v' + esc(a.version) : "") + '</div></div></label>';
-  });
-  html += '</div>';
-  html += '<div style="display:flex;gap:10px;margin-top:16px"><button class="btn primary" id="scanAddBtn" type="button">添加选中</button><button class="btn ghost" id="scanCloseBtn" type="button">取消</button></div>';
-  card.innerHTML = html; m.appendChild(card); document.body.appendChild(m);
-  /* 搜索过滤 */
-  const search = $("scanSearch");
-  if (search) {
-    search.addEventListener("input", () => {
-      const q = search.value.trim().toLowerCase();
-      card.querySelectorAll(".scan-item").forEach((item) => {
-        const txt = (item.textContent || "").toLowerCase();
-        item.style.display = (!q || txt.indexOf(q) >= 0) ? "" : "none";
-      });
-    });
-  }
-  $("scanCloseBtn").onclick = () => m.remove();
-  m.addEventListener("click", (e) => { if (e.target === m) m.remove(); });
-  $("scanAddBtn").onclick = async () => {
-    const checked = card.querySelectorAll('input[type=checkbox]:checked');
-    if (!checked.length) { toast("请至少选择一个应用", "err"); return; }
-    let ok = 0, fail = 0;
-    for (const cb of checked) {
-      try {
-        const r = await api("/api/pipeline/apps", { method: "POST", body: JSON.stringify({ pkg: cb.dataset.pkg, name: cb.dataset.name, source: "scan" }) }, 8000);
-        if (r && r.ok !== false) ok++; else fail++;
-      } catch (e) { fail++; }
+    const {apps} = await api("/api/scan_device_apps",{},30000);
+    if (!apps.length) return toast("没有发现应用，请检查 MuMu 和 ADB 连接");
+    const existing = new Set(appList.filter(a => !a.orphan).map(a => a.pkg));
+    $("scanTitle").textContent = "扫描到 " + apps.length + " 个应用";
+    $("scanSearch").value = "";
+    $("scanList").innerHTML = apps.map(a => `<label class="row scan-item">
+      <input type="checkbox" data-pkg="${esc(a.pkg)}" data-name="${esc(a.name)}" ${existing.has(a.pkg) ? "disabled" : ""}>
+      ${appIcon(a)}<span>${esc(a.name || a.pkg)} ${a.category === "game" ? "· 游戏" : ""} ${existing.has(a.pkg) ? "（已添加）" : ""}
+        <small>${esc(a.pkg)} ${esc(a.version || "")}</small></span></label>`).join("");
+    $("scan").showModal();
+    $("scanSearch").focus();
+  } catch (e) { toast("扫描失败：" + e.message,"err"); }
+  finally { btn.disabled = false; btn.innerHTML = original; }
+};
+$("scanSearch").oninput = e => {
+  const q = e.target.value.trim().toLowerCase();
+  all(".scan-item").forEach(item => item.hidden = !item.textContent.toLowerCase().includes(q));
+};
+$("scanAddBtn").onclick = async () => {
+  const selected = all("#scanList input:checked");
+  if (!selected.length) return toast("请至少选择一个应用");
+  $("scan").close();
+  $("btnScanApps").disabled = true;
+  await change(async () => {
+    let failed = 0;
+    for (const box of selected) {
+      try { await post("/api/pipeline/apps",{...box.dataset,source:"scan"}); }
+      catch { failed++; }
     }
-    m.remove();
-    if (ok) { toast("已添加 " + ok + " 个应用", "ok"); refreshApps(true); }
-    if (fail) toast(fail + " 个添加失败", "err");
-  };
-}
-$("btnScanApps").addEventListener("click", scanDeviceApps);
-
-/* ================= 初始化 ================= */
-applyAnimPref();
-
-/* URL 参数 ?expand=1：自动展开第一个 app 的任务列表（便于预览/测试） */
-(function autoExpandForTest() {
-  if (new URLSearchParams(location.search).get("expand") !== "1") return;
-  const timer = setInterval(() => {
-    const row = document.querySelector(".app-row");
-    if (!row) return;
-    clearInterval(timer);
-    row.classList.add("open");
-    loadTasks(row, row.dataset.pkg);
-  }, 300);
-})();
-
-document.querySelectorAll(".tab").forEach((t) => {
-  t.addEventListener("click", () => {
-    document.querySelectorAll(".tab").forEach((x) => x.classList.remove("on"));
-    t.classList.add("on");
-    curTab = t.dataset.tab;
-    logState.lastKey = "";   /* 切 tab 强制重渲染 */
-    renderLog(logState.raw);
-    refresh();
+    if (failed) throw Error(failed + " 个应用添加失败");
+    return "已添加 " + selected.length + " 个应用";
   });
-});
+  $("btnScanApps").disabled = false;
+};
 
-$("btnStart").addEventListener("click", () => pipelineAction("start"));
-$("btnStop").addEventListener("click", () => pipelineAction("stop"));
-/* 70 轮：暂停/继续（toggle 语义走 /api/flows/pause） */
-$("btnPause").addEventListener("click", async () => {
-  const btn = $("btnPause");
-  btn.disabled = true;
+// 失败台账。“已重试”仅写入标记，不会重新执行任务。
+let failuresKey = "", failuresBusy = false, failureVersion = 0;
+const labels = {handled:"已处理", ignored:"已忽略", retried:"已重试", pending:"待处理"};
+function failureRow(f, history) {
+  const task = Array.isArray(f.task) ? f.task.join("、") : f.task;
+  return `<div class="fail-row" data-fid="${esc(f.id)}">
+    <b>${esc(f.app)} · ${esc(task)}</b><small>${esc(f.time)} · ${esc(labels[f.status] || f.status)}</small>
+    <p>${esc(f.reason)}</p>
+    ${history ? "" : '<div class="row fops"><button data-a="handled">已处理</button><button data-a="ignored">忽略</button><button class="link" data-a="retried">标记已重试</button></div>'}
+  </div>`;
+}
+async function refreshFailures() {
+  if (failuresBusy) return;
+  const version = ++failureVersion;
   try {
-    const r = await api("/api/flows/pause", { method: "POST" }, 8000);
-    if (r && r.ok === false) { toast(r.error || r.message || "操作失败", "err"); return; }
-    toast(r.msg || "已处理", "ok");
+    const {failures} = await api("/api/failures");
+    if (version !== failureVersion) return;
+    const key = JSON.stringify(failures);
+    if (failuresKey === key) return;
+    failuresKey = key;
+    const pending = failures.filter(f => f.status === "pending");
+    $("failCount").textContent = $("pending").textContent = pending.length;
+    $("failCount").classList.toggle("active",!!pending.length);
+    $("failures").innerHTML = pending.length ? pending.map(f => failureRow(f,false)).join("") :
+      `<span class="row ok">${icon("check")}暂无待处理任务</span>`;
+    $("records").innerHTML = failures.map(f => failureRow(f,true)).join("") || "暂无历史记录";
+    $("btnClearFail").disabled = !failures.length;
   } catch (e) {
-    toast("暂停/继续失败：" + e.message, "err");
-  } finally {
-    setTimeout(refresh, 1200);
+    if (version !== failureVersion) return;
+    failuresKey = "";
+    $("failures").textContent = $("records").textContent = "台账加载失败 · " + e.message;
+    $("failCount").textContent = $("pending").textContent = "—";
+    $("btnClearFail").disabled = true;
   }
-});
-$("btnRefreshStatus").addEventListener("click", () => {
-  refresh(); refreshFailures(); refreshApps(true);
-  toast("已刷新状态", "ok");
-});
-$("logFilterQ").addEventListener("input", (e) => {
-  logFilter.q = e.target.value || "";
-  logState.lastKey = "";
-  renderLog(logState.raw);
-});
-$("logFilterErr").addEventListener("change", (e) => {
-  logFilter.errOnly = !!e.target.checked;
-  logState.lastKey = "";
-  renderLog(logState.raw);
-});
-
-$("btnSettings").addEventListener("click", openSettings);
-$("btnCloseSettings").addEventListener("click", closeSettings);
-$("settingsModal").addEventListener("click", (e) => { if (e.target === $("settingsModal")) closeSettings(); });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSettings(); });
-$("chkAnim").addEventListener("change", () => {
-  try { localStorage.setItem("autofw_anim_enabled", $("chkAnim").checked ? "1" : "0"); } catch (e) {}
-  applyAnimPref();
-});
-
-$("btnRefreshMumu").addEventListener("click", refreshOverview);
-$("btnMumuStartTop").addEventListener("click", () => mumuAction("start"));
-$("btnMumuStop").addEventListener("click", () => mumuAction("stop"));
-$("btnMumuAdb").addEventListener("click", () => mumuAction("adb"));
-
+}
+async function markFailure(path,body) {
+  if (failuresBusy) return;
+  failuresBusy = true; failureVersion++;
+  $("btnClearFail").disabled = $("failures").inert = true;
+  try {
+    const r = await post(path,body);
+    toast(r.msg || "已归档并清空 " + r.cleared + " 条记录");
+  } catch (e) { toast("操作失败：" + e.message,"err"); }
+  finally {
+    failuresKey = ""; failuresBusy = false;
+    await refreshFailures();
+    $("failures").inert = false;
+  }
+}
+$("btnFailHistory").onclick = () => $("history").showModal();
+$("failures").onclick = e => {
+  const b = e.target.closest("[data-a]");
+  if (b) markFailure("/api/failures/" + encode(b.closest(".fail-row").dataset.fid) + "/mark",{action:b.dataset.a});
+};
+$("btnClearFail").onclick = () => {
+  if (confirm("确认清空全部记录（含待处理和历史）？服务端将先归档到 failures_archive.json。")) markFailure("/api/failures/clear");
+};
+$("btnRefreshStatus").onclick = async () => {
+  $("btnRefreshStatus").disabled = true;
+  await Promise.all([refresh(true),refreshApps(),refreshFailures()]);
+  $("btnRefreshStatus").disabled = false;
+};
 refresh();
-setInterval(refresh, 3000);
-refreshOverview();
-setInterval(refreshOverview, 5000);
-refreshFailures();
-setInterval(refreshFailures, 5000);
 refreshApps();
-setInterval(() => {
-  /* 编辑/拖拽进行中不自动重绘，避免打断操作 */
-  if (document.querySelector(".editing") || document.querySelector(".add-row .add-input") || dragId) return;
-  refreshApps(true);
-}, 20000);
+refreshFailures();
+setInterval(refresh,3000);
+setInterval(refreshFailures,5000);
+setInterval(refreshApps,20000);
+
 </script>
 </body>
 </html>
