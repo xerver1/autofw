@@ -168,12 +168,13 @@ exit /b 1
 :open_browser
 
 rem ---------- 4. open browser ----------
-start "" http://127.0.0.1:8765 >nul 2>nul
->>"%LOG%" echo [%TS%] STAGE4 browser requested: http://127.0.0.1:8765
+start "" http://127.0.0.1:8765/index_new.html >nul 2>nul
+>>"%LOG%" echo [%TS%] STAGE4 browser requested: http://127.0.0.1:8765/index_new.html
 
 rem ---------- 5. done ----------
 echo.
-echo [autofw] started. panel: http://127.0.0.1:8765
+echo [autofw] started. panel: http://127.0.0.1:8765/index_new.html
+echo [autofw] classic console: http://127.0.0.1:8765/index.html
 echo [autofw] startup log: %LOG%
 echo [autofw] stop panel: run stop_gui.bat or close the autofw-gui window
 set "TS=%date% %time%"

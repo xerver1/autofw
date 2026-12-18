@@ -51,11 +51,12 @@ def _get_ocr():
 
 
 class FlowDeviceExecutor(FlowExecutor):
-    def __init__(self, device=None, templates_dir=None,
+    def __init__(self, device=None, templates_dir=None, package=None,
                  adb=os.environ.get("ADB_EXE") or _DEV_ADB,
                  addr=os.environ.get("ADB_ADDR") or _DEV_ADDR):
         self.device = device
         self.templates_dir = templates_dir
+        self.package = package or ""
         self._adb = adb
         self._addr = addr
         self.last_error = ""
@@ -71,6 +72,8 @@ class FlowDeviceExecutor(FlowExecutor):
     def _dev(self):
         if self.device is None:
             self.device = EmulatorDevice(self._adb or _DEV_ADB, self._addr or _DEV_ADDR)
+        if self.package and hasattr(self.device, "set_package"):
+            self.device.set_package(self.package)
         return self.device
 
     # ---------- 动作 ----------

@@ -47,9 +47,7 @@ autofw/                          # 仓库根
 ├── adapters/                    # 【业务模块】每 App 一个插件
 │   ├── __init__.py              # ADAPTERS 注册表（包名→类，唯一登记点）
 │   ├── example_app.py           # 示例适配器（模板匹配最小实现）
-│   ├── np_manager.py            # NP管理器（open_menu：点☰→侧边栏确认）
-│   ├── uncompress.py            # 解压缩全能王（open_compress）
-│   ├── cherry_tale.py           # Cherry Tale 游戏（enter_game，公告弹窗未闭环）
+│   ├── <your_app>.py            # 自用适配器（按 example_app.py 同样接口新增，公开仓库不带）
 │   └── templates/<pkg>/*.png    # 模板图（文件名即模板名；main_scene 必填）
 └── state/                       # 【运行期数据】checkpoint.a/b.json + intent.log + app.log + error_frame.png
 ```
@@ -127,7 +125,7 @@ adb screencap → numpy BGR 帧 → cv2.matchTemplate(模板, TM_CCOEFF_NORMED)
 | 失败证据 | `state/error_frame.png` | HumanTakeover/任务失败时保存错误帧截图 |
 | 模拟器配置 | `D:\MuMuPlayer\vms\MuMuPlayer-12.0-0\configs\customer_config.json` | 只读检测（UTF-8/GBK 双解码），**禁止写入** |
 
-登录态：由各适配器 login_recovery 处理（Cherry Tale 已实测登录态保持；公告弹窗处理未闭环——见 §8 风险）。
+登录态：由各适配器 login_recovery 处理；公告/活动弹窗由流程内的启动清理节点逐个点掉（见 §8 风险）。
 
 ## 8. 构建/运行步骤与已知风险
 
@@ -152,10 +150,10 @@ python -m venv .venv
 | 风险 | 说明 | 处置 |
 |---|---|---|
 | MuMu 保活模式黑屏/前台抢占 | force-stop 后冷启动 App 常经历"无焦点黑屏"；其他 App 会抢占最前端 tab | 框架已内建黑屏 WAKEUP + wait_ready 周期拉回；影响是任务耗时增加 |
-| Cherry Tale 公告弹窗 | 启动后公告弹窗遮挡主界面，enter_game 闭环未完成 | 需采集公告关闭按钮模板（未决项 U-1） |
+| 公告/活动弹窗 | 启动后公告、活动、断线等弹窗遮挡主界面，模板匹配条件全 False | 由流程内的启动清理节点逐个点掉（v1.3 起支持维护检测与识别定位点击） |
 | 容灾参数 | 重试 5/看门狗 60-180s/熔断 12 为建议值 | M4 48h 实测后校准回写 |
 | 无用户级鉴权 | 仅 gate 环境自检（本地访问控制） | 若未来接远程能力必须先补鉴权 |
-| 残留测试文件 | `_test_pipeline.json`（单元测试残留）、`np_manager.py.bak`（安全守卫拒绝删除） | 无功能影响，可手动清理 |
+| 残留测试文件 | `_test_pipeline.json`（单元测试残留） | 无功能影响，可手动清理 |
 | 分辨率固定 | 模板与坐标按 1920×1080@280dpi 校准 | 禁止改模拟器分辨率；改动需重采模板 |
 
 ## 9. 文档地图

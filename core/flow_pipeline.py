@@ -22,8 +22,10 @@ import cv2
 from .flow_engine import FlowRunner, validate_flow, save_run_log
 from .flow_executor import FlowDeviceExecutor
 from .device import EmulatorDevice
-from .failures import add_failure
+from .failures import add_failure, auto_resolve
 from .flow_engine import MaintenanceDetected  # 86 轮：维护画面 App 级中止
+from .task_contract import FlowGuard, classify_summary
+from .stamina import read_stamina, mark_full, clear_alert
 
 log = logging.getLogger("autofw")
 
@@ -114,9 +116,61 @@ class FlowPipeline:
         self.entries = [e for e in self.config.get("pipeline", [])
                         if e.get("enabled", True)]
         self.templates_dir = None  # 每个 app 独立设置
+        # 108 轮：流水线自报进度——面板「已完成 X / 共 N 项」的数据源。
+        # 此前面板读 state/checkpoint.a.json 的 completed，那是旧 adapter 模式的断点文件，
+        # flow 模式下无人写入（停留在 2026-08），「已完成」永远是 0。
+        self.progress = {"done": 0, "total": 0, "idx": 0}
+        self._plan = {}           # 启动快照：各 App 启用任务数（运行中勾选变了则按实修正 total）
+        self._prog_open = False   # 当前任务尚未计入 done
+
+    def _plan_total(self):
+        """108 轮：进度分母——启用 App × 各自启用任务数（与 _run_app 取清单同一套规则：
+        meta.json 的 enabled 任务；无 meta 但有 main.json 记 1）。异常不阻塞启动。"""
+        n = 0
+        for entry in self.entries:
+            pkg = entry.get("app")
+            try:
+                tasks = meta_tasks(pkg)
+                if tasks is None:
+                    if os.path.isfile(os.path.join(_flow_dir(pkg), "main.json")):
+                        self._plan[pkg] = 1
+                        n += 1
+                    continue
+                self._plan[pkg] = sum(1 for t in tasks if t.get("enabled", True))
+                n += self._plan[pkg]
+            except Exception:  # noqa: BLE001
+                pass
+        return n
+
+    def _live(self, payload):
+        """108 轮：实时进度的统一写出口——每条记录都带进度快照，面板「已完成 X / 共 N 项」
+        与流水线实际处理到的任务同步。任务终态（task_done/app_blocked）落盘即计入 done；
+        没写终态就结束的任务（缺文件/校验失败/被阻断跳过）由 _run_app 循环收尾计入。"""
+        if payload.get("phase") in ("task_done", "app_blocked") and self._prog_open:
+            self._prog_close()
+        payload["prog"] = dict(self.progress)
+        write_live(payload)
+
+    def _prog_align(self, pkg, n_enabled):
+        """App 开跑时按实际启用任务数修正 total（启动后用户改了勾选也不至于对不上）。"""
+        snap = self._plan.get(pkg)
+        if snap is not None and n_enabled != snap:
+            self.progress["total"] += n_enabled - snap
+            self._plan[pkg] = n_enabled
+
+    def _prog_enter(self):
+        self.progress["idx"] = self.progress["done"] + 1   # 当前正在处理第几个任务
+        self._prog_open = True
+
+    def _prog_close(self):
+        if self._prog_open:
+            self._prog_open = False
+            self.progress["done"] += 1
 
     def run(self):
+        self.progress["total"] = self._plan_total()
         log.info("[flow_pipeline] 启动（mode=flow），共 %d 个启用 App", len(self.entries))
+        log.info("[flow_pipeline] 本次共 %d 个启用任务", self.progress["total"])
         try:
             for idx, entry in enumerate(self.entries, 1):
                 pkg = entry["app"]
@@ -136,6 +190,13 @@ class FlowPipeline:
         if not os.path.isdir(self.templates_dir):
             log.warning("[flow_pipeline] 模板目录不存在：%s（条件/匹配节点可能失败）",
                         self.templates_dir)
+        # 2026-12-10：体力监测配置（meta.stamina）。只有配置了的 App 才在任务边界读数。
+        try:
+            _meta = load_meta(pkg) or {}
+            _st = _meta.get("stamina")
+            self._stamina_cfg = _st if isinstance(_st, dict) and _st.get("enabled") else None
+        except Exception:  # noqa: BLE001
+            self._stamina_cfg = None
         try:
             tasks = meta_tasks(pkg)
             if tasks is None:
@@ -147,19 +208,30 @@ class FlowPipeline:
                     add_failure(pkg, ["?"], "无可用工作流（meta/task 缺失）", pipeline="flow")
                     return
             enabled = [t for t in tasks if t.get("enabled", True)]
+            self._prog_align(pkg, len(enabled))
             # 71 轮：任务边界暂停（MVP）——启动流水线（子进程模式）在子任务之间响应
             # state/pause.flag：存在 = 暂停（等待移除），面板 /api/flows/pause 读写
             self._wait_if_paused(pkg, label="App %s 任务开始前" % pkg)
             if not enabled:
                 log.warning("[flow_pipeline] App %s 无可启用任务，跳过", pkg)
                 return
-            app_state = {"maintenance": False}  # 86 轮：维护命中后跳过剩余任务
+            app_state = {"maintenance": False, "blocked": False, "canary_ok": False,
+                         "block_reason": ""}  # P0：维护/守卫阻断后跳过剩余任务
             for t in enabled:
-                if app_state["maintenance"]:
-                    log.warning("[flow_pipeline] ⚠ App %s 已判定维护/停服，跳过任务「%s」", pkg, t.get("name", t["id"]))
-                    add_failure(pkg, [t["id"]], "已跳过（App 检测到维护画面，疑似停服维护）", pipeline="flow")
-                    continue
-                self._run_task(pkg, t, app_state=app_state)
+                self._prog_enter()
+                try:
+                    if app_state["blocked"] and not t.get("always_run"):
+                        log.warning("[flow_pipeline] ⚠ App %s 已被守卫阻断（%s），跳过任务「%s」",
+                                    pkg, app_state.get("block_reason") or "-", t.get("name", t["id"]))
+                        continue
+                    if app_state["maintenance"] and not t.get("always_run"):
+                        log.warning("[flow_pipeline] ⚠ App %s 已判定维护/停服，跳过任务「%s」", pkg, t.get("name", t["id"]))
+                        add_failure(pkg, [t["id"]], "已跳过（App 检测到维护画面，疑似停服维护）", pipeline="flow")
+                        continue
+                    self._run_task(pkg, t, app_state=app_state)
+                finally:
+                    # 108 轮：没写终态就结束的任务（缺文件/校验失败/被阻断跳过）在此计入「已完成」
+                    self._prog_close()
         except Exception as e:  # noqa: BLE001
             log.error("[flow_pipeline] App %s 执行异常：%s", pkg, e)
             add_failure(pkg, ["?"], "执行异常: %s" % e, pipeline="flow")
@@ -187,6 +259,44 @@ class FlowPipeline:
                 log.warning("[flow_pipeline] ⏸ 流水线已暂停 %d 秒（移除 state/pause.flag 或控制台点「继续」恢复）", waited)
         log.warning("[flow_pipeline] ▶ 暂停解除，继续执行")
 
+    def _stamina_gate(self, pkg, task_meta):
+        """2026-12-10：体力满 → 挂 pause.flag 并阻塞等待人工清理。
+
+        只对 meta.stamina.enabled 的 App 生效；启动/关闭类任务跳过（此时不在大厅）。
+        用户清完体力后在面板点「继续」（或直接删 state/pause.flag）即恢复；
+        若恢复后仍为满，记一条 warning 并按人工放行继续（避免再次卡死）。
+        """
+        cfg = getattr(self, "_stamina_cfg", None)
+        if not cfg:
+            return
+        if (task_meta or {}).get("skip_preflight") or (task_meta or {}).get("always_run"):
+            return
+        if (task_meta or {}).get("stamina_skip"):
+            return
+        info = read_stamina(self.device, cfg.get("crop"), self.templates_dir)
+        if info is None:
+            return
+        self._stamina = info
+        if not info["full"]:
+            return
+        log.warning("[flow_pipeline] ⏸ 体力已满（%d/%d，%s），任务「%s」前暂停，等待清理体力…",
+                    info["cur"], info["cap"], pkg, task_meta.get("name", task_meta.get("id")))
+        mark_full(pkg, info)
+        self._live({"running": True, "phase": "paused", "pkg": pkg,
+                    "task_id": task_meta.get("id"), "task_name": task_meta.get("name"),
+                    "status": "stamina_full",
+                    "reason": "体力已满 %d/%d，等待人工清理" % (info["cur"], info["cap"]),
+                    "stamina": info, "ts": time.strftime("%Y-%m-%d %H:%M:%S")})
+        self._wait_if_paused(pkg, label="体力已满 %d/%d，等待清理" % (info["cur"], info["cap"]))
+        time.sleep(1.0)
+        again = read_stamina(self.device, cfg.get("crop"), self.templates_dir)
+        if again is not None:
+            self._stamina = again
+            if again["full"]:
+                log.warning("[flow_pipeline] ⚠ 恢复后体力仍为满（%d/%d），按人工放行继续",
+                            again["cur"], again["cap"])
+        clear_alert()
+
     def _run_task(self, pkg, task_meta, app_state=None):
         task_id = task_meta["id"]
         # 71 轮：每个子任务边界也检查暂停（App 内多任务时逐任务可停）
@@ -206,7 +316,87 @@ class FlowPipeline:
             return
         # 真实设备执行器（模板目录绑定 pkg）
         executor = FlowDeviceExecutor(device=self.device,
-                                       templates_dir=self.templates_dir)
+                                       templates_dir=self.templates_dir,
+                                       package=pkg)
+        # P0：任务契约守卫。未配置 guard 的 App 自动 no-op，保持旧行为。
+        guard = FlowGuard(pkg, self.device, executor, load_meta(pkg) or {})
+        # 任务级前置自愈（可选，meta.guard.preflight_action）：断点续跑会跳过「启动游戏」，
+        # 若 App 被留在更新/弹窗界面，后续任务会连环失败——每个任务开跑前先过一遍。
+        try:
+            _pre_cfg = ((load_meta(pkg) or {}).get("guard") or {})
+            _pre_action = (_pre_cfg.get("preflight_action") or "").strip() if isinstance(_pre_cfg, dict) else ""
+        except Exception:  # noqa: BLE001
+            _pre_action = ""
+        if _pre_action and not guard.is_startup(task_meta) and not (task_meta or {}).get("skip_preflight"):
+            try:
+                if not self.device.is_foreground(pkg):
+                    # 2026-12-11：任务中途 App 被杀后，旧逻辑只写一行日志就放行，任务在桌面上
+                    # 空转 40 分钟（锚点 task5 转了 2037 步）。改为主动拉起，拉不起来就快速跳过。
+                    log.warning("[flow_pipeline] 任务 %s/%s 前置：App 不在前台，尝试拉起", pkg, task_id)
+                    try:
+                        self.device.start_app(pkg)
+                    except Exception as e:  # noqa: BLE001
+                        log.warning("[flow_pipeline] 拉起异常：%s", e)
+                    _deadline = time.time() + 40
+                    while time.time() < _deadline:
+                        if self.device.is_foreground(pkg):
+                            break
+                        time.sleep(3)
+                    if not self.device.is_foreground(pkg):
+                        log.error("[flow_pipeline] 任务 %s/%s 跳过：App 拉起失败（不在前台）", pkg, task_id)
+                        add_failure(pkg, [task_id], "App 未在前台且拉起失败", pipeline="flow")
+                        return
+                    log.info("[flow_pipeline] 任务 %s/%s 前置：App 已拉起，等待 15s 进界面", pkg, task_id)
+                    time.sleep(15)
+                _ok = bool(executor.execute_action(
+                    {"id": "n_preflight", "name": "前置自愈", "type": "action",
+                     "config": {"action": _pre_action}},
+                    {"pkg": pkg}))
+                if not _ok:
+                    # 弹窗多的 App 单次自愈可能被打断：同一动作用再跑一次，仍失败则按契约判失败
+                    log.info("[flow_pipeline] 任务 %s/%s 前置自愈未成功，重试一次", pkg, task_id)
+                    _ok = bool(executor.execute_action(
+                        {"id": "n_preflight2", "name": "前置自愈重试", "type": "action",
+                         "config": {"action": _pre_action}},
+                        {"pkg": pkg}))
+                log.info("[flow_pipeline] 任务 %s/%s 前置自愈：%s（%s）", pkg, task_id,
+                         "ok" if _ok else "fail",
+                         getattr(executor, "last_error", "") or "-")
+            except Exception as e:  # noqa: BLE001
+                log.warning("[flow_pipeline] 任务 %s/%s 前置自愈异常（忽略）：%s", pkg, task_id, e)
+
+        # 2026-12-10：体力满 → 任务边界暂停并通知（用户要求先清体力再继续）。
+        # 放在前置自愈之后：此时已回大厅，体力条可读；关闭任务/启动任务不检查。
+        self._stamina_gate(pkg, task_meta)
+
+        def _mark_blocked(reason):
+            if app_state is not None:
+                app_state["blocked"] = True
+                app_state["block_reason"] = reason
+            self._live({"running": False, "phase": "app_blocked", "pkg": pkg,
+                        "task_id": task_id, "task_name": name, "status": "blocked",
+                        "reason": reason, "ts": time.strftime("%Y-%m-%d %H:%M:%S")})
+
+        # 前置：启动类任务豁免；其余任务先 canary（每 App 一次），再确保回大厅。
+        if guard.enabled and not guard.is_startup(task_meta):
+            if app_state is None or not app_state.get("canary_ok"):
+                ok, detail = guard.canary()
+                if not ok:
+                    log.error("[flow_pipeline] 任务 %s/%s canary 失败：%s", pkg, task_id, detail)
+                    add_failure(pkg, [task_id], "canary失败: %s" % detail, pipeline="flow",
+                                detail="stage=canary contract=blocked")
+                    _mark_blocked("canary失败: %s" % detail)
+                    return
+                if app_state is not None:
+                    app_state["canary_ok"] = True
+            ok, detail = guard.ensure_lobby()
+            if not ok:
+                log.error("[flow_pipeline] 任务 %s/%s 前置回大厅失败：%s", pkg, task_id, detail)
+                add_failure(pkg, [task_id], "前置回大厅失败: %s" % detail, pipeline="flow",
+                            detail="stage=preflight contract=blocked")
+                _mark_blocked("前置回大厅失败: %s" % detail)
+                return
+
         runner = FlowRunner(executor, flow)
         log.info("[flow_pipeline] 执行任务 %s/%s：「%s」", pkg, task_id, name)
         # 61 轮：实时进度上报 — 守护线程每 500ms 从 runner.node_recs 取「已进入未退出」的
@@ -224,7 +414,7 @@ class FlowPipeline:
                             break
                 except Exception:  # noqa: BLE001
                     cur = None
-                write_live({"running": True, "phase": "task", "pkg": pkg,
+                self._live({"running": True, "phase": "task", "pkg": pkg,
                             "task_id": task_id, "task_name": name,
                             "node_id": cur.get("id") if cur else None,
                             "node_name": cur.get("name") if cur else None,
@@ -242,45 +432,109 @@ class FlowPipeline:
             run_err = e
         finally:
             stop_ev.set()  # 先停上报线程，再落任务结束状态
+
+        def _persist(summary_obj, contract_status, contract_reason, stage):
+            rec = dict(summary_obj or {})
+            rec["engine_status"] = rec.get("status", "error")
+            rec["contract_status"] = contract_status
+            rec["contract_reason"] = contract_reason
+            rec["status"] = contract_status
+            rec["guard"] = {"enabled": guard.enabled, "stage": stage}
+            old_note = rec.get("note", "")
+            rec["note"] = "任务「%s」：%s%s" % (
+                name, old_note,
+                ("（契约=%s：%s）" % (contract_status, contract_reason)) if contract_reason else
+                ("（契约=%s）" % contract_status),
+            )
+            rid = None
+            try:
+                rid = save_run_log(pkg, rec)
+            except Exception:  # noqa: BLE001
+                pass
+            if rid and contract_status in ("ok", "skipped"):
+                try:
+                    auto_resolve(pkg, task_id,
+                                 "后续运行成功（%s/%s）" % (rid, contract_status),
+                                 pipeline="flow")
+                except Exception as e:  # noqa: BLE001
+                    log.warning("[flow_pipeline] 自动归档失败 %s/%s：%s", pkg, task_id, e)
+            return rid
+
         if run_err is not None:
             log.error("[flow_pipeline] 任务 %s/%s 运行异常：%s", pkg, task_id, run_err)
-            add_failure(pkg, [task_id], "运行异常: %s" % run_err, pipeline="flow")
-            write_live({"running": False, "phase": "task_done", "pkg": pkg,
-                        "task_id": task_id, "task_name": name, "status": "error",
-                        "steps": runner.steps,
+            summary = {"status": "error", "note": "运行异常: %s" % run_err,
+                       "steps": getattr(runner, "steps", 0),
+                       "nodes": list(getattr(runner, "node_recs", [])),
+                       "events": list(getattr(runner, "events", [])),
+                       "started": getattr(runner, "started", None),
+                       "finished": getattr(runner, "finished", None)}
+            contract_status = "failed"
+            contract_reason = "运行异常: %s" % run_err
+            post_ok = True
+            post_detail = ""
+            if guard.enabled and not guard.is_postflight_skip(task_meta):
+                post_ok, post_detail = guard.ensure_lobby()
+                if not post_ok:
+                    contract_status = "blocked"
+                    contract_reason = "运行异常且收尾回大厅失败: %s" % post_detail
+                    _mark_blocked(contract_reason)
+            add_failure(pkg, [task_id], "契约=%s: %s" % (contract_status, contract_reason),
+                        pipeline="flow", detail="stage=run engine=error")
+            _persist(summary, contract_status, contract_reason, "run_error")
+            self._live({"running": False, "phase": "task_done", "pkg": pkg,
+                        "task_id": task_id, "task_name": name, "status": contract_status,
+                        "contract_status": contract_status, "engine_status": "error",
+                        "steps": summary.get("steps", 0),
                         "ts": time.strftime("%Y-%m-%d %H:%M:%S")})
             return
+
         status = summary.get("status", "error")
+        contract_status, contract_reason = classify_summary(summary)
+
         # 86 轮：维护画面命中 → 标记 app_state，本 App 剩余任务全部跳过
         if status == "maintenance":
             log.warning("[flow_pipeline] ⚠ App %s 检测到维护画面（%s），跳过剩余任务",
                         pkg, summary.get("note", ""))
-            add_failure(pkg, [task_id],
-                        "检测到维护画面（%s）——App 级跳过" % summary.get("note", ""),
-                        pipeline="flow")
+            contract_status = "blocked"
+            contract_reason = "维护/停服画面: %s" % summary.get("note", "")
             if app_state is not None:
                 app_state["maintenance"] = True
-            write_live({"running": False, "phase": "task_done", "pkg": pkg,
-                        "task_id": task_id, "task_name": name, "status": "maintenance",
+            add_failure(pkg, [task_id], contract_reason, pipeline="flow",
+                        detail="stage=maintenance engine=maintenance")
+            _persist(summary, contract_status, contract_reason, "maintenance")
+            self._live({"running": False, "phase": "task_done", "pkg": pkg,
+                        "task_id": task_id, "task_name": name, "status": contract_status,
+                        "contract_status": contract_status, "engine_status": status,
                         "steps": summary.get("steps", 0),
                         "ts": time.strftime("%Y-%m-%d %H:%M:%S")})
             return
-        if status != "ok":
-            log.warning("[flow_pipeline] 任务 %s/%s 结束：%s（%s）",
-                        pkg, task_id, status, summary.get("note", ""))
-            add_failure(pkg, [task_id], "状态=%s: %s" % (status, summary.get("note", "")),
-                        pipeline="flow")
+
+        # 后置：任务结束后统一尝试回大厅；启动主任务（仅 am_start + wait）不做，
+        # 由紧随其后的启动清理任务负责落到大厅。回不去 → App blocked，阻断扩散。
+        post_ok = True
+        post_detail = ""
+        if guard.enabled and not guard.is_postflight_skip(task_meta):
+            post_ok, post_detail = guard.ensure_lobby()
+            if not post_ok:
+                contract_status = "blocked"
+                contract_reason = "收尾回大厅失败：%s（engine=%s）" % (post_detail, status)
+                _mark_blocked(contract_reason)
+
+        if contract_status in ("failed", "blocked"):
+            log.warning("[flow_pipeline] 任务 %s/%s 结束：契约=%s（%s）",
+                        pkg, task_id, contract_status, contract_reason)
+            add_failure(pkg, [task_id], "契约=%s: %s" % (contract_status, contract_reason),
+                        pipeline="flow", detail="stage=postflight engine=%s" % status)
+        elif contract_status == "skipped":
+            log.info("[flow_pipeline] 任务 %s/%s 跳过（%s）", pkg, task_id, contract_reason)
         else:
             log.info("[flow_pipeline] 任务 %s/%s 完成（%d 步）", pkg, task_id,
                      summary.get("steps", 0))
-        write_live({"running": False, "phase": "task_done", "pkg": pkg,
-                    "task_id": task_id, "task_name": name, "status": status,
+
+        self._live({"running": False, "phase": "task_done", "pkg": pkg,
+                    "task_id": task_id, "task_name": name, "status": contract_status,
+                    "contract_status": contract_status, "engine_status": status,
                     "steps": summary.get("steps", 0),
                     "ts": time.strftime("%Y-%m-%d %H:%M:%S")})
         # 运行台账（面板 /api/flows/<pkg>/logs 可见）
-        try:
-            rec = dict(summary)
-            rec["note"] = "任务「%s」：%s" % (name, summary.get("note", ""))
-            save_run_log(pkg, rec)
-        except Exception:  # noqa: BLE001
-            pass
+        _persist(summary, contract_status, contract_reason, "done")

@@ -149,7 +149,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, [tabindex]:focus-vis
 .nb-card h3 { font-size: 14px; font-weight: 700; color: var(--ink-85); margin-bottom: var(--gap-para); letter-spacing: 0.02em; }
 .nb-card .nb-sub { font-size: 13px; color: var(--ink-60); margin-bottom: var(--gap-para); }
 
-/* 唯一的重卡（炭灰金属渐变） */
+/* 重卡样式（2026-12-03 起「当前运行」已并入白卡，这里保留备用） */
 .nb-heavy {
   background: var(--heavy-card); color: #fff; border-radius: var(--r-card);
   padding: var(--pad-panel); margin-bottom: var(--gap-section);
@@ -157,6 +157,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, [tabindex]:focus-vis
 .nb-heavy .nb-heavy-title { font-size: 12px; color: rgba(255,255,255,0.6); letter-spacing: 0.08em; margin-bottom: 8px; }
 .nb-heavy .nb-heavy-value { font-size: 26px; font-weight: 700; }
 .nb-heavy .nb-heavy-sub { font-size: 13px; color: rgba(255,255,255,0.7); margin-top: 6px; }
+
+/* 合并后的「当前运行」卡：大字 = App 名 · 子任务名 */
+.nb-run-title { font-size: 22px; font-weight: 700; color: var(--ink-85); line-height: 1.35; margin-bottom: 12px; word-break: break-word; }
+.nb-run-title .sep { color: var(--ink-38); font-weight: 600; margin: 0 8px; }
+.nb-run-title .sub { color: var(--ink-65); font-weight: 600; font-size: 19px; }
+.nb-run-idle { font-size: 12px; color: var(--ink-48); margin: -6px 0 12px; }
 
 /* 状态行 */
 .nb-status {
@@ -198,7 +204,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, [tabindex]:focus-vis
   border: 1px solid var(--glass-stroke); margin-bottom: 6px; transition: background var(--dur-fast); }
 .nb-app-head:hover { background: rgba(255,255,255,0.97); }
 .nb-app-name { font-weight: 600; color: var(--ink-85); font-size: 14px; }
-.nb-app-pkg { font-size: 12px; color: var(--ink-48); font-family: var(--mono); }
+.nb-app-pkg { font-size: 12px; color: var(--ink-38); font-family: var(--mono); }
 .nb-task-list { padding: 4px 8px 10px 16px; }
 .nb-task-row { display: flex; align-items: center; gap: 10px; padding: 7px 10px;
   border-radius: var(--r-inline); transition: background var(--dur-fast); position: relative; }
@@ -258,7 +264,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, [tabindex]:focus-vis
 .task-list { padding: 4px 8px 10px 16px; display: flex; flex-direction: column; gap: 3px; }
 .app-id { min-width: 0; }
 .app-name { font-weight: 600; color: var(--ink-85); font-size: 14px; }
-.app-pkg { font-size: 12px; color: var(--ink-48); font-family: var(--mono); }
+.app-pkg { font-size: 12px; color: var(--ink-38); font-family: var(--mono); }
 .task-count { font-size: 12px; color: var(--ink-48); }
 .app-layer-hint { font-size: 12px; color: var(--ink-48); margin: var(--gap-para) 0;
   padding: 8px 12px; background: var(--ink-05); border-radius: var(--r-inline);
@@ -578,6 +584,7 @@ try { if (localStorage.getItem("autofw_anim_enabled") === "0") document.document
       <button id="btnSettings" class="nb-btn nb-btn-ghost" type="button" title="设置">设置</button>
     </span>
     <span class="nb-linkgroup nb-run-controls">
+      <button id="btnMumuStartTop" class="nb-btn nb-btn-ghost" type="button" title="启动 MuMu 模拟器（先起模拟器，再跑流水线）">启动模拟器</button>
       <button id="btnStart" class="nb-btn nb-btn-primary" type="button" title="按流水线编排顺序执行步骤">▶ 启动流水线</button>
       <button id="btnPause" class="nb-btn nb-btn-ghost" type="button" title="暂停/继续面板内运行"><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><rect x="4" y="3.5" width="3" height="9" rx="1" fill="currentColor"/><rect x="9" y="3.5" width="3" height="9" rx="1" fill="currentColor"/></svg>暂停</button>
       <button id="btnStop" class="nb-btn nb-btn-danger" type="button" title="停止流水线或批量执行"><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1.6" fill="currentColor"/></svg>停止</button>
@@ -593,17 +600,13 @@ try { if (localStorage.getItem("autofw_anim_enabled") === "0") document.document
   <button id="btnRefreshStatus" class="nb-btn nb-btn-ghost" type="button" title="立即刷新" style="margin-left:auto">刷新</button>
 </div>
 
-<div class="nb-heavy nb-block">
-  <div class="nb-heavy-title">当前运行</div>
-  <div class="nb-heavy-value" id="heavyTask">—</div>
-  <div class="nb-heavy-sub"><span id="heavyIdle" hidden>空闲——点「启动流水线」后在此查看进度</span><span id="heavyRun">已完成 <b id="doneCount">0</b> / 共 <b id="heavyTotal">—</b> 项 · 进度 <b id="heavyPct">—</b> · 已运行 <b id="heavyElapsed">—</b></span></div>
-</div>
-
 <div class="nb-card nb-block">
-  <h3>运行详情</h3>
-  <div class="nb-kv"><span class="k">流水线索引</span><span class="v" id="idx">—</span></div>
-  <div class="nb-kv"><span class="k">当前 App</span><span class="v" id="app">—</span></div>
+  <h3>当前运行</h3>
+  <div class="nb-run-title" id="heavyTask">—</div>
+  <div class="nb-run-idle" id="heavyIdle">空闲——点「启动流水线」后在此查看进度</div>
   <div class="nb-kv"><span class="k">当前节点</span><span class="v" id="liveNode">—</span></div>
+  <div class="nb-kv"><span class="k">进度</span><span class="v" id="runProgress">—</span></div>
+  <div class="nb-kv"><span class="k">已运行</span><span class="v" id="heavyElapsed">—</span></div>
   <button id="btnGoLive" class="nb-btn nb-btn-ghost" type="button" hidden
     title="在新窗口打开该任务的画布，并自动定位/跟随运行中的节点" style="margin-top:10px">⤢ 跳转到运行中任务的画布</button>
 </div>
@@ -643,7 +646,6 @@ try { if (localStorage.getItem("autofw_anim_enabled") === "0") document.document
     <div class="nb-kv" style="flex:1;min-width:180px"><span class="k">Android</span><span class="v"><i class="sd" id="mumuAndroidDot" style="display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;background:var(--ink-38)"></i><span id="mumuAndroid">—</span></span></div>
     <div class="nb-kv" style="flex:1;min-width:180px"><span class="k">ADB</span><span class="v"><i class="sd" id="mumuAdbDot" style="display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;background:var(--ink-38)"></i><span id="mumuAdb">—</span></span></div>
     <div style="display:flex;gap:6px">
-      <button id="btnMumuStart" class="nb-btn nb-btn-primary">启动</button>
       <button id="btnMumuStop" class="nb-btn nb-btn-danger">关闭</button>
       <button id="btnMumuAdb" class="nb-btn nb-btn-ghost" title="模拟器在跑但 adb 失联时，一键重连 ADB">连接 adb</button>
     </div>
@@ -887,6 +889,11 @@ async function refresh() {
   try {
     const s = await api("/api/status");
     const run = s.running;
+    const lv = s.live || {};   /* 108 轮：提前到状态行之前定义（下方多处要用，放后面会踩 TDZ） */
+    /* 108 轮：live.phase 不是 unknown = 存在 pipeline_live.json = flow 模式——此模式下
+       s.app / s.completed 来自 state/checkpoint.a.json，那是旧 adapter 模式的断点文件，
+       2026-08 起无人写入，一律不再采信 */
+    const _liveMode = !!lv && lv.phase !== "unknown";
     let ra = null;
     try { ra = await api("/api/flows/runstatus", {}, 4000); } catch (e0) { ra = null; }
     const raRun = !!(ra && ra.running && ra.mode === "run_all");   // 72b：仅 run-all（单任务运行走下方独立分支）
@@ -905,7 +912,7 @@ async function refresh() {
     const badge = $("runAllBadge");
     if (raRun && badge) {
       badge.hidden = false;
-      const label = (ra.pkg && appNameMap.get(ra.pkg)) || ra.pkg || "";
+      const label = (ra.pkg && appNameMap.get(ra.pkg)) || "";
       badge.textContent = "run-all " + (ra.task_index || 0) + "/" + (ra.total || 0) + (label ? " · " + label : "") + (ra.task_name ? " · " + ra.task_name : "") + (ra.paused ? " · ⏸ 已暂停" : "");
       // 71 轮：徽标可点击跳画布
       badge.style.cursor = "pointer";
@@ -930,49 +937,81 @@ async function refresh() {
         $("stateDetail").textContent = "空闲（上次正常结束）";
       }
     } else if (subOnly) {
-      $("stateDetail").textContent = subPaused ? "⏸ 已暂停——子进程流水线（点「继续」恢复）" : "正在执行流水线" + (s.app ? "：" + s.app : "");
+      const _sap = lv.pkg || s.app;   /* 108 轮：App 名优先取实时进度 */
+      const _an = _sap ? (appNameMap.get(_sap) || "") : "";
+      $("stateDetail").textContent = subPaused ? "⏸ 已暂停——子进程流水线（点「继续」恢复）" : "正在执行流水线" + (_an ? "：" + _an : "");
     } else if (raRun) {
       $("stateDetail").textContent = (ra.paused ? "⏸ 已暂停——" : "正在执行 ") + (ra.task_name || ra.task_id || "任务") + "（" + (ra.task_index || 0) + "/" + (ra.total || 0) + "）" + (ra.paused ? "（点「继续」恢复）" : "");
     } else if (ra && ra.running && !ra.mode) {
       // 72b 轮：单任务运行（编辑器发起，runstatus 单任务分支无 mode）——控制台可见 + 画布跳转
       const stPkg = ra && ra.pkg ? ra.pkg : null;
       const stTask = ra && ra.task_id ? ra.task_id : null;
-      const appLabel = stPkg ? ((appNameMap.get(stPkg)) || stPkg) : "";
+      const appLabel = stPkg ? ((appNameMap.get(stPkg)) || "") : "";
       $("stateDetail").innerHTML = "运行中：" + esc(appLabel) + (ra && ra.task_name ? " · " + esc(ra.task_name) : "") +
         ' <a class="follow-link" target="_blank" rel="noopener" href="/flow_editor.html?pkg=' + encodeURIComponent(stPkg || "") +
         (stTask ? "&task=" + encodeURIComponent(stTask) : "") + '&follow=1&from=new">⤢ 查看画布</a>';
     } else {
-      $("stateDetail").textContent = run && s.app ? "当前任务: " + s.app : "空闲";
+      $("stateDetail").textContent = run && s.app ? "当前任务: " + (appNameMap.get(s.app) || "—") : "空闲";
     }
-    $("idx").textContent = s.pipeline_index;
-    if (run && s.app) {
-      $("app").textContent = s.app || "—";
-    } else if (raRun && ra.pkg) {
-      $("app").textContent = (appNameMap.get(ra.pkg) || ra.pkg) + "（run-all）";
-    } else if (s.app) {
-      $("app").textContent = "—（上次：" + (appNameMap.get(s.app) || s.app) + "）";
-    } else {
-      $("app").textContent = "—";
+    /* 2026-12-03：合并「当前运行 + 运行详情」——大字 = App 名 · 子任务名；App 一律走显示名，不露包名 */
+    /* （108 轮：lv 已在 refresh 开头定义） */
+    const nameOf = (pkg) => (pkg ? (appNameMap.get(pkg) || "") : "");   /* 无中文名时留空，绝不回落包名 */
+    let runPkg = null, runTaskName = null;
+    if (raRun && ra) {
+      runPkg = ra.pkg || null;
+      runTaskName = ra.task_name || ra.task_id || null;
+    } else if (singleRun && ra) {
+      runPkg = ra.pkg || null;
+      runTaskName = ra.task_name || ra.task_id || null;
+    } else if (run && (_liveMode || s.app)) {
+      /* 108 轮：子进程模式 App 名取实时进度 live.pkg——此前取 s.app（旧断点文件里的陈旧值），
+         今天看着"对"只是因为当前 App 恰好等于那条旧记录；跑前两个 App 时标题是错的 */
+      runPkg = _liveMode ? (lv.pkg || null) : s.app;
+      runTaskName = (lv.running && lv.task_name) ? lv.task_name : null;   /* 子进程模式：子任务名只在 live 里 */
     }
+    const _ht = $("heavyTask");
+    if (_ht) {
+      if (runPkg || runTaskName) {
+        const _app = runPkg ? esc(nameOf(runPkg)) : "";
+        const _task = runTaskName ? '<span class="sub">' + esc(runTaskName) + '</span>' : "";
+        const _html = (_app && _task) ? _app + '<span class="sep">·</span>' + _task : (_app || _task);
+        if (_html) _ht.innerHTML = _html; else _ht.textContent = "—";
+      } else {
+        _ht.textContent = "—";
+      }
+    }
+    /* 108 轮：子进程流水线的进度以流水线自报为准——live.prog = {done,total,idx}（flow_pipeline
+       每条实时记录都带）。此前「已完成」读 s.completed = checkpoint.a.json（旧 adapter 断点文件，
+       flow 模式无人写入）→ 永远 0；104 轮只接通了「共 N 项」这一半。s.total 仅作无自报时的兜底。 */
+    const _lp = (run && lv && lv.prog && typeof lv.prog.done === "number") ? lv.prog : null;
     const done = s.completed || [];
-    const _doneN = raRun ? ((ra.done && ra.done.length) || 0) : done.length;
-    $("doneCount").textContent = (_doneN == null ? "—" : _doneN);
-    // P2-1：重卡展示当前任务/总数/进度（数据缺失一律显示 — 不裸渲染 undefined）
-    const _totalN = raRun && ra && ra.total ? ra.total : null;
-    const _curTask = raRun && ra ? (ra.task_name || ra.task_id || "—") : (run && s.app ? s.app : "—");
-    const _ht = $("heavyTask"); if (_ht) _ht.textContent = _curTask || "—";
-    const _htt = $("heavyTotal"); if (_htt) _htt.textContent = (_totalN == null ? "—" : _totalN);
-    const _hp = $("heavyPct");
-    if (_hp) _hp.textContent = (_totalN ? Math.round((_doneN / _totalN) * 100) + "%" : "—");
-    // 2026-10-24 UX 修复：空闲时进度行改人话（"共 — 项"的破折号易误读成"一"）
-    if ($("heavyIdle")) $("heavyIdle").hidden = !!(run || raRun);
-    if ($("heavyRun")) $("heavyRun").hidden = !(run || raRun);
+    const _doneN = raRun ? ((ra.done && ra.done.length) || 0) : (_lp ? _lp.done : done.length);
+    /* 96 轮：子进程流水线从 /api/status.total 取总任务数（server 侧按启用 App 的 meta 任务数算） */
+    const _totalN = raRun && ra && ra.total ? ra.total
+      : (run ? ((_lp && _lp.total) || s.total || null) : null);
+    const _rpg = $("runProgress");
+    if (_rpg) {
+      if (run && !_lp && _liveMode) {
+        /* flow 模式但本次运行没有进度自报（流水线启动于 108 轮修复之前）——如实说明，不显示假的 0 */
+        _rpg.textContent = "本次运行无进度数据（下次启动流水线起显示）";
+      } else if (raRun || (run && _totalN)) {
+        _rpg.textContent = _totalN
+          ? "已完成 " + _doneN + " / 共 " + _totalN + " 项 · " + Math.round((_doneN / _totalN) * 100) + "%"
+          : "—";
+      } else if (singleRun) {
+        _rpg.textContent = "单任务执行（无批次进度）";
+      } else {
+        _rpg.textContent = "—";
+      }
+    }
+    const heavyAny = anyRun || singleRun;
+    if ($("heavyIdle")) $("heavyIdle").hidden = !!heavyAny;
     // 88 轮：已运行时长——三种运行形态都取 started_at 校准起点；空闲清零
     // （run-all/单任务来自 /api/flows/runstatus；子进程流水线暂无时间戳，先用本地"发现运行"时刻兜底）
     {
       const sa = (raRun || singleRun) ? (ra && ra.started_at) : null;
       const saMs = sa ? Math.round(sa * 1000) : null;
-      if (anyRun) {
+      if (heavyAny) {
         if (saMs && (!runTimer.active || Math.abs(saMs - runTimer.startedAtMs) > 1500)) {
           runTimer.startedAtMs = saMs;   // 服务端时间戳与本地偏差>1.5s 才校准，防抖
         }
@@ -982,14 +1021,11 @@ async function refresh() {
       }
       tickRunTimer();
     }
-    // 61 轮：流水线实时任务/节点（/api/status.live ← state/pipeline_live.json）+ 跳转画布
-    const lv = s.live || {};
-    const lt = $("liveTask"), ln = $("liveNode"), gb = $("btnGoLive");
-    if (lt) lt.textContent = lv.running && lv.task_name ? lv.task_name : "—";
+    // 61 轮：流水线实时节点（/api/status.live ← state/pipeline_live.json）+ 跳转画布
+    const ln = $("liveNode"), gb = $("btnGoLive");
     if (ln) ln.textContent = lv.running
       ? (lv.node_name ? lv.node_name + "（" + (lv.node_type || "?") + "）" : "等待节点…")
       : "—";
-    if (lt && raRun && !(lv.running && lv.task_name)) lt.textContent = ra.task_name || ra.task_id || "—";
     if (gb) {
       const showLive = !!(lv.running && lv.pkg && lv.task_id && lv.node_id);
       gb.hidden = !showLive;
@@ -1011,8 +1047,12 @@ async function refresh() {
         tb.textContent = "当前子任务：" + tName + (ra.total ? "（" + ((ra.task_index || 0) + 1) + "/" + ra.total + "）" : "") + (ra.paused ? " ⏸ 已暂停" : "");
         tb.classList.toggle("paused", !!ra.paused);
         tb.hidden = false;
-      } else if (run && s.app) {
-        tb.textContent = "当前子任务：" + (s.app || "—") + "（子进程流水线）";
+      } else if (run && (_liveMode || s.app)) {
+        /* 108 轮：子任务名取实时进度（此前这里显示的是包名，且来自无人更新的旧断点文件） */
+        const _lbn = _liveMode
+          ? (lv.task_name || (lv.pkg ? (appNameMap.get(lv.pkg) || "") : ""))
+          : (s.app || "—");
+        tb.textContent = "当前子任务：" + (_lbn || "—") + "（子进程流水线）";
         tb.classList.toggle("paused", false);
         tb.hidden = false;
       } else {
@@ -1096,7 +1136,9 @@ function renderMumu(m) {
 
   const busyState = (s === "starting" || s === "stopping") || mumuBusy !== "";
   const notInstalled = ["not_installed", "uninstalled", "missing", "not-installed", "no_install"].indexOf(s) >= 0;
-  $("btnMumuStart").disabled = busyState || !!m.android_started || notInstalled;
+  const startDisabled = busyState || !!m.android_started || notInstalled;
+  const topStart = $("btnMumuStartTop");
+  if (topStart) topStart.disabled = startDisabled;
   $("btnMumuStop").disabled = busyState || !m.android_started;
   $("btnMumuAdb").disabled = busyState || notInstalled;
 }
@@ -1118,12 +1160,13 @@ async function mumuAction(act) {
   if (mumuBusy) return;
   mumuBusy = act;
   const isAdb = act === "adb";
-  const btn = isAdb ? $("btnMumuAdb") : (act === "start" ? $("btnMumuStart") : $("btnMumuStop"));
-  const other = isAdb ? null : (act === "start" ? $("btnMumuStop") : $("btnMumuStart"));
+  /* 2026-12-03：启动按钮已搬到顶部悬浮栏（btnMumuStartTop），卡片里的旧按钮已移除 */
+  const btn = isAdb ? $("btnMumuAdb") : (act === "start" ? $("btnMumuStartTop") : $("btnMumuStop"));
+  const other = isAdb ? null : (act === "start" ? $("btnMumuStop") : $("btnMumuStartTop"));
   btn.disabled = true;
   if (other) other.disabled = true;
   const busyText = isAdb ? "连接中…" : (act === "start" ? "启动中…" : "关闭中…");
-  const idleText = isAdb ? "连接 adb" : (act === "start" ? "启动" : "关闭");
+  const idleText = isAdb ? "连接 adb" : (act === "start" ? "启动模拟器" : "关闭");
   btn.textContent = busyText;
   try {
     const r = await api("/api/mumu/" + (act === "adb" ? "adb_connect" : act), { method: "POST" }, 15000);
@@ -1531,7 +1574,8 @@ function taskRowEl(pkg, t) {
 }
 
 /* 70 轮：从子任务开始运行本 App 流水线（from_task 起跑启用任务）。
- * 确认框列出将执行的任务清单（含本任务），确认后走 run-all（from_task 语义后端过滤）。 */
+ * 确认框列出将执行的任务清单（含本任务），确认后走 run-all（from_task 语义后端过滤）。
+ * 95 轮：启动成功后不自动打开画布（直接运行，不跳转）。 */
 async function runFromTask(pkg, t) {
   if (runAllUi.running) { toast("批量执行进行中，请先停止", "err"); return; }
   let list = [];
@@ -1556,10 +1600,8 @@ async function runFromTask(pkg, t) {
       method: "POST", body: JSON.stringify({ from_task: String(t.id) })
     }, 10000);
     if (r && r.ok === false) { toast(r.error || "启动失败", "err"); return; }
-    toast("已从「" + (t.name || t.id) + "」开始批量执行，已打开画布跟随", "ok");
-    // 72b 轮：与 run-all 行为统一——自动打开画布跟随
-    window.open("/flow_editor.html?pkg=" + encodeURIComponent(pkg) +
-      "&task=" + encodeURIComponent(t.id) + "&follow=1&from=new", "_blank");
+    // 95 轮：启动后不再自动打开画布（直接运行，不跳转；需要看画面时手动点「查看画布」）
+    toast("已从「" + (t.name || t.id) + "」开始批量执行（共 " + list.length + " 个任务）", "ok");
     refresh();
   } catch (e) {
     toast("启动失败：" + e.message, "err");
@@ -1930,7 +1972,7 @@ $("chkAnim").addEventListener("change", () => {
 });
 
 $("btnRefreshMumu").addEventListener("click", refreshOverview);
-$("btnMumuStart").addEventListener("click", () => mumuAction("start"));
+$("btnMumuStartTop").addEventListener("click", () => mumuAction("start"));
 $("btnMumuStop").addEventListener("click", () => mumuAction("stop"));
 $("btnMumuAdb").addEventListener("click", () => mumuAction("adb"));
 

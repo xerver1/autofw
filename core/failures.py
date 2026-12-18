@@ -65,6 +65,31 @@ def mark(fid, action, note=""):
         return {"ok": False, "error": "未找到失败记录：%s" % fid}
 
 
+def auto_resolve(app, task, note="", pipeline="flow"):
+    """P0：同一 App/同一任务后续运行成功（ok/skipped）时，自动把最近一条 pending
+    记录标为 handled。保留 history，不删除审计数据；返回被归档的 id 或 None。
+    """
+    task_ids = [task] if isinstance(task, str) else list(task or [])
+    task_ids = [str(x) for x in task_ids if x]
+    with _lock:
+        items = load()
+        for rec in reversed(items):
+            if rec.get("app") != app or rec.get("status") != "pending":
+                continue
+            rec_task = rec.get("task")
+            rec_ids = [rec_task] if isinstance(rec_task, str) else list(rec_task or [])
+            if any(str(x) in task_ids for x in rec_ids):
+                rec["status"] = "handled"
+                rec.setdefault("history", []).append({
+                    "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
+                    "action": "handled",
+                    "note": note or "后续同任务运行成功，P0 自动归档",
+                })
+                save(items)
+                return rec["id"]
+    return None
+
+
 def list_all():
     items = load()
     return {"failures": sorted(items, key=lambda x: x.get("ts", 0), reverse=True),

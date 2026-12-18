@@ -3,6 +3,7 @@
 前台校验双通道：adb dumpsys window + MuMuManager app info（官方 active 字段）。"""
 import json
 import logging
+import re
 import subprocess
 import time
 from typing import Optional
@@ -119,6 +120,58 @@ class EmulatorDevice(BaseDevice):
         self.manager = manager
         self.vm_index = vm_index
         self.timeout = timeout
+        # MuMu 12 的“应用分屏”会把每个 app 放到独立的 display（0/2/3/5…）。
+        # adb input 默认只打 display 0，必须按目标包名找到它所在的 display，
+        # 否则点击会被静默丢弃（画面看着正常，但所有按钮都没反应）。
+        self.package = None
+        self._display_id = None
+        self._display_ts = 0.0
+
+    def set_package(self, package: str):
+        """设置当前自动化目标包名，用于解析 app 所在 display。"""
+        if package and package != self.package:
+            self.package = package
+            self._display_id = None
+            self._display_ts = 0.0
+
+    def _resolve_display(self) -> Optional[int]:
+        """解析目标包名当前所在的 displayId；解析失败返回 None（退回默认 display）。"""
+        if not self.package:
+            return None
+        now = time.time()
+        if self._display_id is not None and now - self._display_ts < 3.0:
+            return self._display_id
+        try:
+            text = self.shell("dumpsys window displays", timeout=8)
+            pkg_re = re.escape(self.package)
+            fallback = None
+            for block in re.split(r"\n\s*Display: mDisplayId=", text):
+                m = re.match(r"(\d+)", block)
+                if not m:
+                    continue
+                if re.search(r"(?:mFocusedApp|mCurrentFocus)=.*?" + pkg_re + r"/", block):
+                    self._display_id = int(m.group(1))
+                    self._display_ts = now
+                    return self._display_id
+                # 2026-12-10：App 重启瞬间 mCurrentFocus 可能为 null，整块里只要出现包名
+                # （rootTasks/mResumedActivity 等）也认，避免退回 display 0 导致点击静默丢失。
+                if fallback is None and re.search(pkg_re, block):
+                    fallback = int(m.group(1))
+            if fallback is not None:
+                self._display_id = fallback
+                self._display_ts = now
+                return fallback
+        except Exception:
+            pass
+        self._display_id = None
+        self._display_ts = now
+        return None
+
+    def _input_prefix(self) -> list:
+        disp = self._resolve_display()
+        if disp is None:
+            return ["input"]
+        return ["input", "-d", str(disp)]
 
     # ---- adb 通道 ----
     def _adb_ok(self) -> bool:
@@ -214,13 +267,18 @@ class EmulatorDevice(BaseDevice):
         return r.stdout.decode("utf-8", errors="replace")
 
     def screencap(self) -> np.ndarray:
-        r = subprocess.run([self.adb, "-s", self.addr, "exec-out", "screencap", "-p"],
-                           capture_output=True, timeout=self.timeout)
+        disp = self._resolve_display()
+        cmd = [self.adb, "-s", self.addr, "exec-out", "screencap", "-p"]
+        if disp is not None:
+            cmd += ["-d", str(disp)]
+        r = subprocess.run(cmd, capture_output=True, timeout=self.timeout)
         if not r.stdout:
             # 地址失效自愈：换地址后重试一次（模拟器重启后 adb 端口会变）
             self._ensure_addr()
-            r = subprocess.run([self.adb, "-s", self.addr, "exec-out", "screencap", "-p"],
-                               capture_output=True, timeout=self.timeout)
+            cmd = [self.adb, "-s", self.addr, "exec-out", "screencap", "-p"]
+            if disp is not None:
+                cmd += ["-d", str(disp)]
+            r = subprocess.run(cmd, capture_output=True, timeout=self.timeout)
         if not r.stdout:
             # M3 实测修复（E21）：断 adb 时 screencap 返回空，抛 RuntimeError 走容灾而非 cv2 崩溃
             raise RuntimeError("screencap returned empty output (adb disconnected?)")
@@ -230,10 +288,10 @@ class EmulatorDevice(BaseDevice):
         return img
 
     def tap(self, x: int, y: int):
-        self.shell(f"input tap {x} {y}")
+        self.shell(" ".join(self._input_prefix() + ["tap", str(x), str(y)]))
 
     def swipe(self, x1: int, y1: int, x2: int, y2: int, duration_ms: int = 300):
-        self.shell(f"input swipe {x1} {y1} {x2} {y2} {duration_ms}")
+        self.shell(" ".join(self._input_prefix() + ["swipe", str(x1), str(y1), str(x2), str(y2), str(duration_ms)]))
 
     def key(self, keycode: str):
         self.shell(f"input keyevent {keycode}")

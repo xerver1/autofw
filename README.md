@@ -45,8 +45,8 @@ python main.py --no-resume              # 忽略断点从头跑
 
 | 页面 | 用途 |
 |---|---|
-| `/`（index.html） | 经典控制台：启停流水线、进度、日志 |
-| `/index_new.html` | 新版控制台（同功能，新界面） |
+| `/`（默认入口，index_new.html） | 新版控制台：启停流水线、模拟器启停、实时进度与当前任务、日志 |
+| `/index.html` | 经典控制台（同功能，旧界面） |
 | `/pipeline_editor.html` | 流水线编排：App 增删/排序/启停、候选来自设备扫描 |
 | `/flow_editor.html?pkg=<包名>` | 画布编辑器：图形化工作流（框架核心界面） |
 | `/step_editor.html` | 步骤录入：截图→标记点击→提交（辅助工具） |

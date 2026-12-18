@@ -1273,7 +1273,8 @@ function taskRowEl(pkg, t) {
 }
 
 /* 70 轮：从子任务开始运行本 App 流水线（from_task 起跑启用任务）。
- * 确认框列出将执行的任务清单（含本任务），确认后走 run-all（from_task 语义后端过滤）。 */
+ * 确认框列出将执行的任务清单（含本任务），确认后走 run-all（from_task 语义后端过滤）。
+ * 95 轮：启动成功后不自动打开画布（直接运行，不跳转）。 */
 async function runFromTask(pkg, t) {
   if (runAllUi.running) { toast("批量执行进行中，请先停止", "err"); return; }
   let list = [];
@@ -1298,10 +1299,8 @@ async function runFromTask(pkg, t) {
       method: "POST", body: JSON.stringify({ from_task: String(t.id) })
     }, 10000);
     if (r && r.ok === false) { toast(r.error || "启动失败", "err"); return; }
-    toast("已从「" + (t.name || t.id) + "」开始批量执行，已打开画布跟随", "ok");
-    // 72b 轮：与 run-all 行为统一——自动打开画布跟随
-    window.open("/flow_editor.html?pkg=" + encodeURIComponent(pkg) +
-      "&task=" + encodeURIComponent(t.id) + "&follow=1", "_blank");
+    // 95 轮：启动后不再自动打开画布（直接运行，不跳转；需要看画面时手动点「查看画布」）
+    toast("已从「" + (t.name || t.id) + "」开始批量执行（共 " + list.length + " 个任务）", "ok");
     refresh();
   } catch (e) {
     toast("启动失败：" + e.message, "err");

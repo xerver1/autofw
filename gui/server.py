@@ -23,6 +23,8 @@ sys.path.insert(0, BASE)  # 81 轮：操作录制（core/recorder.py，懒导入
 PY = os.path.join(BASE, ".venv", "Scripts", "python.exe")
 STATE = os.path.join(BASE, "state")
 PORT = 8765
+# 首次解压/新克隆没有 state 目录时，日志落盘会直接 FileNotFoundError（面板起不来）——先建好
+os.makedirs(STATE, exist_ok=True)
 
 # 面板进程也接 app.log：否则面板触发的 flow/批量执行日志不会出现在主控制台「运行日志」（R13）
 import logging as _logging
@@ -252,6 +254,7 @@ failures_lock = threading.Lock()
 
 # ============ 图形化工作流（flows） ============
 import core.flow_engine as flow_engine
+from core.task_contract import classify_summary
 from flow_executor import FlowDeviceExecutor
 flow_lock = threading.Lock()
 _flow_runner = None
@@ -514,7 +517,11 @@ def task_save(pkg, task_id, payload):
                 old = json.load(f)
         except (OSError, ValueError):
             old = None
-        version = (old.get("version") or 0) + 1 if old else 1
+        try:  # 兼容历史字符串版本号（如 "task15-v1-arena-auto"），否则 +1 会 TypeError
+            cur = int(old.get("version") or 0) if old else 0
+        except (TypeError, ValueError):
+            cur = 1
+        version = cur + 1 if old else 1
         rec = {"pkg": pkg, "name": name, "version": version,
                "updated": time.strftime("%Y-%m-%d %H:%M:%S"),
                "graph": graph, "subgraphs": subgraphs, "versions": []}
@@ -731,6 +738,55 @@ def run_all_start(pkg, from_task=None):
     return {"ok": True, "msg": "已启动批量执行（%d 个勾选任务）" % len(tasks)}
 
 
+def _run_all_stamina_gate(pkg, task, session):
+    """run-all 任务边界体力闸门（2026-12-10）。
+
+    run-all 走的是 FlowRunner（不经过 FlowPipeline），所以体力检查必须放在这里：
+    体力满 → 写 state/stamina_full.json + pause.flag → 阻塞等待用户在面板点「继续」
+    （flow_pause 会置 session["stamina_resume"] 并清 flag）→ 复测仍满则按人工放行。
+    """
+    try:
+        from core.stamina import read_stamina, mark_full, clear_alert
+        from core.device import EmulatorDevice
+        meta = load_meta(pkg) or {}
+        cfg = meta.get("stamina") or {}
+        if not cfg.get("enabled"):
+            return
+        if task.get("always_run") or task.get("skip_preflight") or task.get("stamina_skip"):
+            return
+        dev = EmulatorDevice()
+        dev.set_package(pkg)
+        info = read_stamina(dev, cfg.get("crop"))
+        if not info or not info.get("full"):
+            return
+        mark_full(pkg, info)
+        session["phase"] = "stamina_wait"
+        session["stamina"] = info
+        session["last_log"] = "⏸ 体力已满（%d/%d），已暂停；清完体力后点「继续」" % (
+            info["cur"], info["cap"])
+        _app_log.warning("[server] ⏸ 体力已满 %d/%d，任务「%s」前暂停等待清理",
+                         info["cur"], info["cap"], task.get("name", task.get("id")))
+        t0 = time.time()
+        while session.get("running") and not session.get("stop"):
+            if session.get("stamina_resume"):
+                break
+            if not os.path.isfile(os.path.join(STATE, "pause.flag")):
+                break
+            if time.time() - t0 > 6 * 3600:
+                break
+            time.sleep(2)
+        session["stamina_resume"] = False
+        session["phase"] = "task"
+        _clear_pause_flag()
+        again = read_stamina(dev, cfg.get("crop"))
+        if again and again.get("full"):
+            session["last_log"] = "⚠ 恢复后体力仍为满（%d/%d），按人工放行继续" % (
+                again["cur"], again["cap"])
+        clear_alert()
+    except Exception as e:  # noqa: BLE001
+        session["last_log"] = "体力闸门异常（忽略）：%s" % e
+
+
 def _run_all_worker(pkg, tasks, session):
     """run-all 工作线程：串行执行每个勾选任务；stop 标志置位后当前任务结束即跳出。"""
     try:
@@ -739,6 +795,9 @@ def _run_all_worker(pkg, tasks, session):
             session["task_id"] = t["id"]
             session["task_name"] = t["name"]
             session["last_log"] = "正在执行任务「%s」（%d/%d）" % (t["name"], i + 1, len(tasks))
+            _run_all_stamina_gate(pkg, t, session)
+            if session.get("stop"):
+                break
             flow = task_load(pkg, t["id"])
             if flow is None:
                 session["done"].append({"id": t["id"], "name": t["name"],
@@ -765,15 +824,28 @@ def _run_all_worker(pkg, tasks, session):
             finally:
                 session["runner"] = None
             status = summary.get("status", "error")
+            contract_status, contract_reason = classify_summary(summary)
             rec = dict(summary)
-            rec["note"] = "任务「%s」：%s" % (t["name"], summary.get("note", ""))
+            rec["engine_status"] = status
+            rec["contract_status"] = contract_status
+            rec["contract_reason"] = contract_reason
+            rec["status"] = contract_status
+            rec["note"] = "任务「%s」：%s%s" % (
+                t["name"], summary.get("note", ""),
+                ("（契约=%s：%s）" % (contract_status, contract_reason)) if contract_reason else
+                ("（契约=%s）" % contract_status),
+            )
             try:
                 flow_engine.save_run_log(pkg, rec)
             except Exception:  # noqa: BLE001
                 pass
-            session["done"].append({"id": t["id"], "name": t["name"], "ok": status == "ok",
-                                    "status": status, "note": summary.get("note", "")})
-            session["last_log"] = "任务「%s」执行完成：%s" % (t["name"], status)
+            session["done"].append({"id": t["id"], "name": t["name"],
+                                    "ok": contract_status == "ok",
+                                    "status": contract_status,
+                                    "engine_status": status,
+                                    "note": contract_reason or summary.get("note", "")})
+            session["last_log"] = "任务「%s」执行完成：%s（引擎=%s）" % (
+                t["name"], contract_status, status)
             if session.get("stop"):
                 session["last_log"] = "已停止：完成 %d/%d 个任务" % (i + 1, len(tasks))
                 break
@@ -1298,10 +1370,25 @@ def flow_run(pkg, mock=False, start_node_id=None, task_id=None):
         try:
             summary = runner.run(start_node_id)
             runner._done = True
-            flow_engine.save_run_log(pkg, summary)
+            engine_status = summary.get("status", "error")
+            contract_status, contract_reason = classify_summary(summary)
+            rec = dict(summary)
+            rec["engine_status"] = engine_status
+            rec["contract_status"] = contract_status
+            rec["contract_reason"] = contract_reason
+            rec["status"] = contract_status
+            rec["note"] = "%s%s" % (
+                summary.get("note", ""),
+                ("（契约=%s：%s）" % (contract_status, contract_reason)) if contract_reason else
+                ("（契约=%s）" % contract_status),
+            )
+            flow_engine.save_run_log(pkg, rec)
         except Exception as e:  # noqa: BLE001
             runner._done = True
-            flow_engine.save_run_log(pkg, {"status": "error", "note": str(e),
+            flow_engine.save_run_log(pkg, {"status": "error", "engine_status": "error",
+                                           "contract_status": "failed",
+                                           "contract_reason": str(e),
+                                           "note": str(e),
                                            "steps": runner.steps, "nodes": runner.node_recs,
                                            "events": runner.events})
 
@@ -1345,6 +1432,11 @@ def flow_pause():
     with _run_all_lock:
         if _run_all is not None and _run_all.get("running"):
             runner = _run_all.get("runner")
+            if _run_all.get("phase") == "stamina_wait":
+                # 体力闸门等待中：用户的「继续」= 清掉暂停标志并唤醒 worker
+                _clear_pause_flag()
+                _run_all["stamina_resume"] = True
+                return {"ok": True, "msg": "已继续（体力闸门放行）"}
             if runner is None:
                 return {"ok": False, "error": "批量执行中当前任务尚未开始"}
             if getattr(runner, "aborted", False):
@@ -1692,7 +1784,7 @@ def auto_match_image(pkg, step):
     return None
 
 
-ADB_ADDR = "127.0.0.1:16384"
+ADB_ADDR = os.environ.get("ADB_ADDR") or "127.0.0.1:16384"
 
 def _locate_mumu_tool(name):
     """定位 MuMu 12 的 adb.exe / MuMuManager.exe（开源发行用：原写死路径仅适用单机）。
@@ -1760,7 +1852,7 @@ def _locate_mumu_tool(name):
     return cand[-1]
 
 
-ADB_ADDR = "127.0.0.1:16384"
+ADB_ADDR = os.environ.get("ADB_ADDR") or "127.0.0.1:16384"
 
 MUMU_MANAGER = _locate_mumu_tool("MuMuManager.exe")  # 导入时一次性解析（原写死单机路径，发布可移植版）
 ADB_EXE = _locate_mumu_tool("adb.exe")
@@ -2061,6 +2153,22 @@ def status_payload():
     stderr_tail = []
     if not running and exit_code not in (None, 0):
         stderr_tail = tail(os.path.join(STATE, "pipeline_stderr.log"), n=15)
+    # 96 轮：子进程流水线总任务数（「当前运行」卡进度行数据源——此前只有 run-all 有 total，
+    # 子进程模式进度行永远是"共 — 项 · 进度 —"）。flow 模式：各启用 App 的 meta.json
+    # 里启用任务数之和（与 FlowPipeline 实际执行清单同源）；异常不阻塞状态返回。
+    sub_total = None
+    try:
+        pj = read_json(os.path.join(BASE, "pipeline.json"))
+        n = 0
+        for e in (pj.get("pipeline") or []):
+            if not e.get("enabled", True):
+                continue
+            meta = read_json(os.path.join(STATE, "flows", e.get("app", ""), "meta.json"))
+            if isinstance(meta, dict):
+                n += sum(1 for t in meta.get("tasks", []) if t.get("enabled", True))
+        sub_total = n or None
+    except Exception:
+        sub_total = None
     return {
         "running": running,
         "paused": sub_paused,
@@ -2069,6 +2177,7 @@ def status_payload():
         "pipeline_index": ck.get("pipeline_index", 0),
         "app": ck.get("app"),
         "completed": ck.get("completed", []),
+        "total": sub_total,  # 96 轮：子进程流水线总任务数
         "intent_tail": tail(os.path.join(STATE, "intent.log")),
         "log_tail": tail(os.path.join(STATE, "app.log")),
         "print_tail": tail(os.path.join(STATE, "prints.log"), n=50),
@@ -2226,7 +2335,12 @@ def record_start():
                     warn.append("模拟器窗口处于最小化（宿主渲染已暂停，画面可能白屏）——建议先恢复窗口再录制")
     except Exception:  # noqa: BLE001
         pass
-    from core.recorder import RecorderSession
+    try:
+        from core.recorder import RecorderSession
+    except Exception:  # noqa: BLE001
+        # 公开发行版暂不含 core/recorder.py（真机冒烟中），给出可照做的替代方案而不是抛 ImportError
+        return {"ok": False,
+                "error": "本发行版暂未包含操作录制模块（真机冒烟中）；请用「步骤录入」页截图→标记点击手动加节点"}
     sess = RecorderSession(adb_exe=ADB_EXE, adb_addr=ADB_ADDR,
                            state_dir=os.path.join(STATE, "recordings"))
     err = sess.start()
@@ -2284,7 +2398,11 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
-        if self.path == "/" or self.path.split("?")[0] == "/index.html":
+        if self.path == "/":  # 2026-12-04：默认入口改新版控制台；旧版仍可 /index.html 访问
+            p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index_new.html")
+            with open(p, "rb") as f:
+                self._send(200, f.read(), "text/html")
+        elif self.path.split("?")[0] == "/index.html":
             p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.html")
             with open(p, "rb") as f:
                 self._send(200, f.read(), "text/html")

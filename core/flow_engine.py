@@ -49,6 +49,10 @@ FLOWS_DIR = os.path.join(BASE, "state", "flows")
 LOGS_FILE = os.path.join(BASE, "state", "flows", "run_logs.json")
 MAX_VERSION_KEEP = 20
 DEFAULT_MAX_ITER = 1000
+# 2026-12-11：等待类循环（region_match / match_image / ocr_contains）的迭代上限。
+# 这类循环是“等界面出现”的用途，1 次迭代 ≈ 1s 延时 + 1 次截图/OCR，120 次 ≈ 3~4 分钟；
+# 超过还没命中基本就是页面不对或模板过期（当天 task5 在错误页面上转满 1000 次、40 分钟）。
+WAIT_LOOP_LIMIT = 120
 MIN_POLL_MS = 200  # 空循环体（等待直到条件满足）的最小轮询间隔(ms)，避免忙等占满 CPU
 MAX_DEPTH = 32
 MAX_STEPS = 10000
@@ -529,6 +533,59 @@ class FlowRunner:
             self.events.append({"t": _ts(), "node": node.get("id"),
                                 "msg": "风险：单循环迭代达到上限 %d 次（无退出条件？），已中断" % limit})
             raise RunAborted("死循环防护：迭代次数超限（%d 次）" % limit)
+        self._app_lost_watch(node)
+
+    def _wait_loop_timeout(self, node, iters):
+        """2026-12-11：等待类循环超时——不等满 max_iter，快速失败并说明原因。
+
+        场景：任务起跑页面不对（上一个任务停在情报页/结算页）或模板随版本失效，
+        region_match 永远不命中，旧逻辑要转满 1000 次（约 30~40 分钟）才报“死循环防护”。
+        """
+        self.events.append({"t": _ts(), "node": node.get("id"),
+                            "msg": "等待类循环 %d 次未命中条件（疑似页面不对/模板过期），已中止避免空转" % iters})
+        raise RunAborted("循环等待超时：「%s」连续 %d 次未命中条件（页面不对或模板过期），已中止避免空转"
+                         % (node.get("name"), iters))
+
+    def _app_lost_watch(self, node):
+        """2026-12-11：循环空转护栏——等待类循环每 20 次迭代确认一次目标 App 还在前台。
+
+        背景：任务中途 App 被杀（或被误点退出）后，region_match 循环会在桌面/启动器
+        上一直等模板，max_iter=1000 能空转半小时（当天 task5 转了 2037 步）。
+        规则：只有在本次运行里见过一次前台之后，连续 2 次探测（间隔 20 次迭代）都掉线才中止，
+        避免启动类任务（App 尚未起来）被误杀。
+        2026-12-11 补：改按「调用次数」节流（原来挂在 _guard 的 steps 上，正常循环根本走不到
+        _guard，看门狗形同虚设），并在循环体里每轮调用一次。
+        """
+        if node.get("type") not in ("loop_while", "loop_do_while", "loop_for"):
+            return
+        w = getattr(self, "_app_watch", None)
+        if w is None:
+            pkg = (self.flow or {}).get("pkg") if isinstance(self.flow, dict) else None
+            w = {"pkg": pkg, "miss": 0, "seen": False, "calls": 0}
+            self._app_watch = w
+        if not w.get("pkg"):
+            return
+        w["calls"] = w.get("calls", 0) + 1
+        if w["calls"] % 20:
+            return
+        try:
+            dev = getattr(self.executor, "device", None)
+            if dev is None and hasattr(self.executor, "_dev"):
+                dev = self.executor._dev()
+            if dev is None or not hasattr(dev, "is_foreground"):
+                return
+            fg = bool(dev.is_foreground(w["pkg"]))
+        except Exception:  # noqa: BLE001
+            return
+        if fg:
+            w["seen"] = True
+            w["miss"] = 0
+            return
+        w["miss"] += 1
+        if w["seen"] and w["miss"] >= 2:
+            self.events.append({"t": _ts(), "node": node.get("id"),
+                                "msg": "风险：目标 App 已不在前台（疑似退出/崩溃），中止以免空转"})
+            raise RunAborted("App 已退出/不在前台（%s），任务中止避免空转" % w["pkg"])
 
     def _enter(self, node, extra=None):
         rec = {"id": node["id"], "type": node.get("type"), "name": node.get("name"),
@@ -790,6 +847,11 @@ class FlowRunner:
                 cfg = node.get("config") or {}
                 max_iter = min(_to_int(cfg.get("max_iter"), self.default_max_iter) or self.default_max_iter,
                                self.default_max_iter)
+                # 等待类循环收紧上限：等界面出现不需要 1000 次，超时按“页面不对”快速失败
+                wait_limit = max_iter
+                if t in ("loop_while", "loop_do_while") and \
+                        str(cfg.get("kind") or "") in ("region_match", "match_image", "ocr_contains"):
+                    wait_limit = min(max_iter, WAIT_LOOP_LIMIT)
                 iters = 0
                 # 空循环体（无节点）= “等待直到条件满足”的纯轮询循环：每轮仅判定条件 + 迭代延时。
                 # 迭代延时缺省时给一个最小轮询间隔(MIN_POLL_MS)，避免忙等占满 CPU。
@@ -814,6 +876,7 @@ class FlowRunner:
                                 log.info("[flow] 循环「%s」被 break 跳出", node.get("name"))
                                 break
                         self._checkpoint()
+                        self._app_lost_watch(node)
                         self._iter_delay(cfg)
                 elif t == "loop_while":
                     # invert=True：把配置的条件当作“退出条件”（条件满足即退出），
@@ -830,7 +893,10 @@ class FlowRunner:
                                 log.info("[flow] 循环「%s」被 break 跳出", node.get("name"))
                                 break
                         self._checkpoint()
+                        self._app_lost_watch(node)
                         self._iter_delay(cfg)
+                        if iters >= wait_limit and wait_limit < max_iter:
+                            self._wait_loop_timeout(node, iters)
                         if iters >= max_iter:
                             self._guard(depth, iters, node, max_iter=max_iter)
                 else:  # do-while：至少执行一次
@@ -846,11 +912,14 @@ class FlowRunner:
                                 log.info("[flow] 循环「%s」被 break 跳出", node.get("name"))
                                 break
                         self._checkpoint()
+                        self._app_lost_watch(node)
                         self._iter_delay(cfg)
-                        if iters >= max_iter:
-                            self._guard(depth, iters, node, max_iter=max_iter)
                         if not self._loop_test(node, invert):
                             break
+                        if iters >= wait_limit and wait_limit < max_iter:
+                            self._wait_loop_timeout(node, iters)
+                        if iters >= max_iter:
+                            self._guard(depth, iters, node, max_iter=max_iter)
                 self._exit(rec, "ok", "共 %d 次" % iters)
                 nxt = self._next_edge(edges, node["id"])
                 if nxt is None:
@@ -960,6 +1029,11 @@ def save_run_log(pkg, summary):
                "note": summary.get("note", ""), "steps": summary.get("steps"),
                "nodes": list(summary.get("nodes", [])),
                "events": list(summary.get("events", []))[-200:]}
+        # P0 契约层附加字段：保留 engine 状态与契约状态，面板/复盘可区分
+        # “流程跑完”与“结果可确认/跳过/阻断”。旧字段 status 保持兼容。
+        for _k in ("engine_status", "contract_status", "contract_reason", "guard"):
+            if _k in summary:
+                rec[_k] = summary[_k]
         logs.append(rec)
         logs = logs[-100:]
         os.makedirs(FLOWS_DIR, exist_ok=True)
@@ -980,3 +1054,4 @@ def list_run_logs(pkg=None, limit=50):
     if pkg:
         logs = [x for x in logs if x.get("pkg") == pkg]
     return logs[-limit:][::-1]
+
